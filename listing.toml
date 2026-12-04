@@ -1,0 +1,15 @@
+[listing]
+name = "Example Extension Listing"
+description = "Extensions published by Example Studio."
+publisher = "Example Studio"
+site_url = "https://example.invalid/extensions/"
+repository_url = "https://github.com/example/extensions"
+# publisher_url = "https://example.invalid/"
+# banner = "images/banner.webp"
+
+[[extensions]]
+id = "dev.example.extension"
+category = "Tools"
+description = "Describe what this extension does."
+# release_repository = "example/extension"
+# publisher_fingerprint = "ed25519-sha256:<64 lowercase hex characters>"

@@ -1,0 +1,15 @@
+{
+    "name": "alcomd-extension-listing",
+    "private": true,
+    "license": "AGPL-3.0-only",
+    "type": "module",
+    "scripts": {
+        "build:material": "node tools/build-material.mjs"
+    },
+    "dependencies": {
+        "@material/web": "2.5.0"
+    },
+    "devDependencies": {
+        "esbuild": "0.28.2"
+    }
+}

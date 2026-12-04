@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>$listing_name</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="material-theme.css">
+    <link rel="stylesheet" href="listing.css">
+    <script type="module" src="listing.js"></script>
+</head>
+<body>
+    <main class="listing">
+        <header class="listing-header">
+            $asset_banner
+            <h1 class="md-typescale-headline-large">$listing_name</h1>
+            <p class="listing-description">$listing_description</p>
+            <p class="listing-publisher">Published by $publisher</p>
+            <a href="$repository_url">View on GitHub</a>
+        </header>
+
+        <section class="source" aria-label="Featured extension source">
+            <div class="source-toolbar">
+                <md-outlined-text-field id="source-url" label="Source URL" value="$featured_source_url" readonly></md-outlined-text-field>
+                <div class="source-actions">
+                    <md-filled-button href="$featured_install_url">Install in ALCOMD</md-filled-button>
+                    <md-filled-tonal-button id="copy-source"><md-icon slot="icon"><svg aria-hidden="true"><use href="#icon-copy"></use></svg></md-icon>Copy</md-filled-tonal-button>
+                    <md-icon-button id="open-help" aria-label="Installation help" title="Installation help"><md-icon><svg aria-hidden="true"><use href="#icon-help"></use></svg></md-icon></md-icon-button>
+                </div>
+            </div>
+            <span id="copy-status" class="copy-status" role="status"></span>
+        </section>
+
+        <section class="catalog" aria-label="Extension listing">
+            <search>
+                <md-outlined-text-field id="extension-search" type="search" label="Search extensions">
+                    <md-icon slot="leading-icon"><svg aria-hidden="true"><use href="#icon-search"></use></svg></md-icon>
+                </md-outlined-text-field>
+            </search>
+            <div class="catalog-surface">
+                <table aria-label="Extensions" role="table">
+                    <thead role="rowgroup"><tr role="row">
+                        <th scope="col" role="columnheader">Name</th>
+                        <th scope="col" role="columnheader">Type</th>
+                        <th scope="col" role="columnheader"><span class="visually-hidden">Actions</span></th>
+                    </tr></thead>
+                    <tbody role="rowgroup" id="extension-rows"></tbody>
+                </table>
+                <p id="no-results" role="status" hidden>No matching extensions.</p>
+                <noscript><p>Enable JavaScript to browse extensions. <a href="$featured_install_url">Install the featured extension in ALCOMD.</a></p></noscript>
+            </div>
+            <a class="catalog-link" href="$repository_url">View on GitHub</a>
+        </section>
+    </main>
+
+    <md-dialog id="install-help" aria-labelledby="help-title">
+        <div slot="headline" id="help-title">Install in ALCOMD</div>
+        <div slot="content">
+            <ol>
+                <li>Open <strong>Extensions</strong> and select <strong>Install extension</strong>.</li>
+                <li>Paste the source URL, then select <strong>Continue</strong>.</li>
+                <li>Choose a version and review the installation.</li>
+            </ol>
+            <md-outlined-text-field id="help-source" label="Featured source URL" value="$featured_source_url" readonly></md-outlined-text-field>
+            <p>Use the install action in any row to open that extension’s source.</p>
+        </div>
+        <div slot="actions" class="dialog-actions">
+            <md-filled-tonal-button id="copy-help-source">Copy URL</md-filled-tonal-button>
+            <md-filled-button data-close>Done</md-filled-button>
+        </div>
+        <span id="help-status" slot="content" class="copy-status" role="status"></span>
+    </md-dialog>
+
+    <md-dialog id="extension-details" aria-labelledby="details-title">
+        <div slot="headline" id="details-title"></div>
+        <div slot="content">
+            <p id="details-description"></p>
+            <dl>
+                <div><dt>Extension ID</dt><dd><code id="details-id"></code></dd></div>
+                <div><dt>Publisher</dt><dd id="details-publisher"></dd></div>
+                <div><dt>Publisher fingerprint</dt><dd><code id="details-fingerprint"></code></dd></div>
+            </dl>
+            <md-outlined-text-field id="details-source" label="Source URL" readonly></md-outlined-text-field>
+            <span id="details-status" class="copy-status" role="status"></span>
+        </div>
+        <div slot="actions" class="dialog-actions">
+            <md-filled-tonal-button id="copy-details-source">Copy URL</md-filled-tonal-button>
+            <md-filled-button data-close>Done</md-filled-button>
+        </div>
+    </md-dialog>
+
+    <md-menu id="extension-menu" positioning="fixed" anchor-corner="end-end" menu-corner="start-end">
+        <md-menu-item id="download-extension" type="link">
+            <md-icon slot="start"><svg aria-hidden="true"><use href="#icon-download"></use></svg></md-icon>
+            <div slot="headline">Download extension</div>
+        </md-menu-item>
+    </md-menu>
+
+    <template id="extension-row">
+        <tr role="row">
+            <th scope="row" role="rowheader">
+                <strong class="extension-name md-typescale-title-medium"></strong>
+                <p class="extension-description"></p>
+                <code class="extension-id"></code>
+            </th>
+            <td role="cell" class="extension-type"></td>
+            <td role="cell" class="extension-actions"><div>
+                <md-filled-button class="install-extension">Install</md-filled-button>
+                <md-icon-button class="show-details" title="Extension details"><md-icon><svg aria-hidden="true"><use href="#icon-info"></use></svg></md-icon></md-icon-button>
+                <md-icon-button class="show-menu" title="More actions" aria-haspopup="menu" aria-expanded="false"><md-icon><svg aria-hidden="true"><use href="#icon-more"></use></svg></md-icon></md-icon-button>
+            </div></td>
+        </tr>
+    </template>
+
+    <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
+        <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></symbol>
+        <symbol id="icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.5 1-1.5 1.8-1.5 2.8M12 16.8h.01"/></symbol>
+        <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol>
+        <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+        <symbol id="icon-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4m-11 8h14"/></symbol>
+    </svg>
+</body>
+</html>
