@@ -3,12 +3,11 @@
   "packages": {
     "com.vrclearn.alcomd-listing-demo.workspace-tools": {
       "displayName": "Example Workspace Tools",
-      "publisherFingerprint": "ed25519-sha256:41a61f60f660c8e6e5c0851f4efa6302afc186c6db181b0fe14d78a11efb08a0",
       "versions": {
-        "0.1.0": {
+        "0.2.0": {
           "apiMajor": 1,
-          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.workspace-tools-0.1.0.alcomdextension",
-          "zipSHA256": "a36b7660500fbecaca48ad1cf6e920c8eeac2cfa0d456360252736b6c713745a"
+          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.workspace-tools-0.2.0.alcomdextension",
+          "zipSHA256": "1601123d106dd3ab8d55f33804a7f040b20a4729fd9af538a76e2a7afbd72639"
         }
       },
       "description": "A sample workspace extension for trying installation from a different source."
