@@ -4,10 +4,10 @@
     "com.vrclearn.alcomd-listing-demo.workspace-tools": {
       "displayName": "Example Workspace Tools",
       "versions": {
-        "0.2.0": {
+        "0.3.0": {
           "apiMajor": 1,
-          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.workspace-tools-0.2.0.alcomdextension",
-          "zipSHA256": "1601123d106dd3ab8d55f33804a7f040b20a4729fd9af538a76e2a7afbd72639"
+          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.workspace-tools-0.3.0.alcomdextension",
+          "zipSHA256": "3833bbb07964c6c6f954791ec66601a7e2a65d865cef5401ed7651c2c4939659"
         }
       },
       "description": "A sample workspace extension for trying installation from a different source."

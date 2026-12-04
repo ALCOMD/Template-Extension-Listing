@@ -4,15 +4,15 @@
     "com.vrclearn.alcomd-listing-demo.project-notes": {
       "displayName": "Example Project Notes",
       "versions": {
-        "0.4.0": {
+        "0.6.0": {
           "apiMajor": 1,
-          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.project-notes-0.4.0.alcomdextension",
-          "zipSHA256": "a8c89d44e12075e3cb00b60032216cd2bad824ac8800392144ab5e1f8525872f"
+          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.project-notes-0.6.0.alcomdextension",
+          "zipSHA256": "497c716cb9b9ef9c28cb89c0abfbd504d4c16f3157fc30fba85613d3631f1817"
         },
-        "0.3.0": {
+        "0.5.0": {
           "apiMajor": 1,
-          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.project-notes-0.3.0.alcomdextension",
-          "zipSHA256": "0e06d431d569a4c6b21d658ece249fc59e0411ce20a15f47671068118b5f25e9"
+          "url": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.project-notes-0.5.0.alcomdextension",
+          "zipSHA256": "7243541dedc3a068c2caa2d4a6e9e321f363fe70eefc20052e2f93bd6351b2e3"
         }
       },
       "description": "A sample project extension with two releases for trying version selection."

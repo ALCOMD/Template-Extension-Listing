@@ -10,11 +10,11 @@ export default {
             "id": "com.vrclearn.alcomd-listing-demo.project-notes",
             "displayName": "Example Project Notes",
             "description": "A sample project extension with two releases for trying version selection.",
-            "version": "0.4.0",
+            "version": "0.6.0",
             "publisher": "VRCLearn",
             "sourceUrl": "https://alcomd.github.io/Template-Extension-Listing/sources/com.vrclearn.alcomd-listing-demo.project-notes.json",
             "installUrl": "alcomd://extensions/add?url=https%3A%2F%2Falcomd.github.io%2FTemplate-Extension-Listing%2Fsources%2Fcom.vrclearn.alcomd-listing-demo.project-notes.json",
-            "downloadUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.project-notes-0.4.0.alcomdextension",
+            "downloadUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.project-notes-0.6.0.alcomdextension",
             "translations": {
                 "zh-CN": {
                     "displayName": "\u9879\u76ee\u7b14\u8bb0\u793a\u4f8b",
@@ -30,11 +30,11 @@ export default {
             "id": "com.vrclearn.alcomd-listing-demo.workspace-tools",
             "displayName": "Example Workspace Tools",
             "description": "A sample workspace extension for trying installation from a different source.",
-            "version": "0.2.0",
+            "version": "0.3.0",
             "publisher": "VRCLearn",
             "sourceUrl": "https://alcomd.github.io/Template-Extension-Listing/sources/com.vrclearn.alcomd-listing-demo.workspace-tools.json",
             "installUrl": "alcomd://extensions/add?url=https%3A%2F%2Falcomd.github.io%2FTemplate-Extension-Listing%2Fsources%2Fcom.vrclearn.alcomd-listing-demo.workspace-tools.json",
-            "downloadUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.workspace-tools-0.2.0.alcomdextension",
+            "downloadUrl": "https://alcomd.github.io/Template-Extension-Listing/assets/com.vrclearn.alcomd-listing-demo.workspace-tools-0.3.0.alcomdextension",
             "translations": {
                 "zh-CN": {
                     "displayName": "\u5de5\u4f5c\u533a\u5de5\u5177\u793a\u4f8b",
