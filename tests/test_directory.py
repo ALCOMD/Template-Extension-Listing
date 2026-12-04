@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from urllib.parse import parse_qs, urlsplit
@@ -11,7 +12,8 @@ from unittest.mock import patch
 import zipfile
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
 from build_listing import build_source, catalog_assets, load_config, local_assets, make_directory, write_output
 from github_releases import github_assets
 from release_package import COMPONENT, MANIFEST
@@ -34,16 +36,24 @@ description = "The first extension"
 id = "test.example.two"
 '''
 
-def archive(extension_id, version, api=1, publisher='Example', extra_path=None, omit_requirements=None):
-    manifest = (
-        f'schema = 1\nid = "{extension_id}"\nname = "{extension_id}"\nversion = "{version}"\n'
-        f'api = {api}\npublisher_name = "{publisher}"\nlicense = "AGPL-3.0-only"\n'
-        f'[entrypoints]\ncomponent = "{COMPONENT}"\n'
-    )
+def archive(extension_id, version, api=1, publisher='Example', extra_path=None, omit_requirements=None,
+            manifest_path=MANIFEST, manifest_bytes=None):
+    manifest = {
+        'schema': 1,
+        'id': extension_id,
+        'name': extension_id,
+        'version': version,
+        'api': api,
+        'publisher_name': publisher,
+        'license': 'AGPL-3.0-only',
+        'entrypoints': {'component': COMPONENT},
+    }
     for section in ('interfaces', 'permissions'):
         if section != omit_requirements:
-            manifest += f'\n[{section}]\nrequired = []\noptional = []\n'
-    files = {MANIFEST: manifest.encode(), COMPONENT: b'\x00asm\x0d\x00\x01\x00'}
+            manifest[section] = {'required': [], 'optional': []}
+    if manifest_bytes is None:
+        manifest_bytes = json.dumps(manifest).encode('utf-8')
+    files = {manifest_path: manifest_bytes, COMPONENT: b'\x00asm\x0d\x00\x01\x00'}
     if extra_path is not None:
         files[extra_path] = b'not an extension component'
     output = io.BytesIO()
@@ -226,6 +236,55 @@ display_name = "A web-only title"''')
                 raw = archive(entry.id, '1.0.0', omit_requirements=section)
                 with self.assertRaisesRegex(ValueError, f'missing required fields: {section}'):
                     build_source(entry, [('v1.0.0', 'https://example.invalid/archive', raw)])
+
+    def test_release_manifest_requires_strict_json_at_the_package_root(self):
+        _, entries = load_config(self.config)
+        entry = entries[0]
+        cases = [
+            (MANIFEST, b'{"schema":1,"schema":1}', 'duplicate JSON member'),
+            (MANIFEST, b'{"interfaces":{"required":[],"required":[]}}', 'duplicate JSON member'),
+            (MANIFEST, b'[]', 'must be a JSON object'),
+            (MANIFEST, b'\xef\xbb\xbf{}', 'Unexpected UTF-8 BOM'),
+            (MANIFEST, b'\xff', 'invalid start byte'),
+            (MANIFEST, b'{"api":NaN}', 'invalid JSON constant'),
+            ('alcomd-extension.toml', b'schema = 1', 'unexpected archive root'),
+        ]
+        for path, manifest, error in cases:
+            with self.subTest(path=path, manifest=manifest, error=error):
+                raw = archive(entry.id, '1.0.0', manifest_path=path, manifest_bytes=manifest)
+                with self.assertRaisesRegex(ValueError, error):
+                    build_source(entry, [('v1.0.0', 'https://example.invalid/archive', raw)])
+
+    def test_demo_release_assets_and_catalog_match(self):
+        demo = self.root / 'demo'
+        subprocess.run([sys.executable, '-B', ROOT / 'demos/build.py', demo], check=True)
+        release = demo / 'release'
+        checksums = {}
+        for line in (release / 'SHA256SUMS.txt').read_text(encoding='ascii').splitlines():
+            digest, filename = line.split('  ', 1)
+            self.assertNotIn(filename, checksums)
+            checksums[filename] = digest
+        self.assertEqual(len(checksums), 4)
+        self.assertEqual({path.name for path in release.iterdir()}, {*checksums, 'SHA256SUMS.txt'})
+        for filename, digest in checksums.items():
+            self.assertEqual(hashlib.sha256((release / filename).read_bytes()).hexdigest(), digest)
+
+        listing, entries = load_config(demo / 'listing.toml')
+        catalog_file = demo / 'assets.json'
+        catalog = catalog_assets(catalog_file, entries)
+        _, sources = make_directory(listing, entries, lambda entry: local_assets(catalog[entry.id]))
+        self.assertEqual(len(entries), 2)
+        for entry in entries:
+            package = sources[entry.source_path]['packages'][entry.id]
+            versions = package['versions']
+            self.assertEqual(set(versions), {'1.0.0'})
+            filename = f'{entry.id}-1.0.0.alcomdextension'
+            self.assertEqual(versions['1.0.0']['url'],
+                             f'https://github.com/ALCOMD/Template-Extension-Listing/releases/download/v1.0.0/{filename}')
+            self.assertEqual(versions['1.0.0']['zipSHA256'], checksums[filename])
+            with zipfile.ZipFile(release / filename) as demo_archive:
+                manifest = demo_archive.read('package.json')
+            self.assertEqual(manifest, (release / f'{entry.id}-1.0.0.package.json').read_bytes())
 
     def test_distinct_packages_cannot_share_one_download_url(self):
         listing, entries = load_config(self.config)

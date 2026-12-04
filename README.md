@@ -8,7 +8,7 @@ Publish a Material 3 directory for one or more ALCOMD extensions. Each row repre
 
 1. Use **Use this template** to create a repository, then edit `listing.toml`. Set the listing name, publisher, public HTTPS URL and GitHub repository. You can add an optional 5:1 banner as a PNG, JPEG, or WebP file in the repository.
 2. Add a `[[extensions]]` entry for each extension ID. You can also set its description. Each row installs from its own source URL. The details dialog shows and copies that URL for manual installation.
-3. Publish `.alcomdextension` archives as GitHub Releases. Make each release tag match the manifest version, optionally with a `v` prefix. Use one release repository per extension and configure `release_repository` on each entry hosted elsewhere.
+3. Publish `.alcomdextension` archives with a root `package.json` as GitHub Releases. Make each release tag match the manifest version, optionally with a `v` prefix. For automatic discovery, use one release repository per extension and configure `release_repository` on each entry hosted elsewhere.
 4. Run **Build extension listing** in Actions. It also runs after release changes in this repository. For releases in other repositories or releases published with a workflow token, run it manually.
 5. To publish to GitHub Pages, select **GitHub Actions** as the publishing source, set the repository variable `ALCOMD_PUBLISH_PAGES` to `true`, and run the workflow. You can use another HTTPS host by uploading the generated site artifact.
 
@@ -53,7 +53,7 @@ description = "为项目添加笔记。"
 
 ## Rebuild the example
 
-The example uses two no-op extensions. The example tools generate the inputs and the public archive files in a fresh directory.
+The example uses two no-op extensions. The example tools generate the directory inputs and the five assets for the template's GitHub Release in a fresh directory.
 
 ```sh
 python -B demos/build.py dist/demo-inputs
@@ -61,4 +61,4 @@ python -B tools/build_listing.py --config dist/demo-inputs/listing.toml --catalo
 node tools/build-material.mjs dist/demo-site
 ```
 
-Copy `dist/demo-inputs/public/` into `dist/demo-site/`, keeping the generated banner in `assets/`. Publish the archives together with the indexes that reference their SHA-256 values.
+Upload the contents of `dist/demo-inputs/release/` to the example's `v1.0.0` Release. It contains two extension archives, their separately downloadable `package.json` manifests, and a single `SHA256SUMS.txt`. Copy `dist/demo-inputs/public/` into `dist/demo-site/`. The template's own Pages site deploys the example built with `--catalog` from its `demo` branch, and the two source indexes point to the archives in the Release.

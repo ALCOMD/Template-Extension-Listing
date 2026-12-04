@@ -14,6 +14,8 @@ permissions:
 
 jobs:
     build:
+        # The template's example release is deployed from the demo branch.
+        if: github.event_name != 'release' || github.repository != 'ALCOMD/Template-Extension-Listing'
         runs-on: ubuntu-latest
         timeout-minutes: 20
         steps:

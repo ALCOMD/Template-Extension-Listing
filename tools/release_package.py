@@ -6,7 +6,6 @@ import io
 import json
 import re
 import stat
-import tomllib
 import unicodedata
 import zipfile
 
@@ -14,7 +13,7 @@ import zipfile
 MAX_ARCHIVE_BYTES = 64 * 1024**2
 MAX_FILE_BYTES = 32 * 1024**2
 MAX_TOTAL_BYTES = 128 * 1024**2
-MANIFEST = 'alcomd-extension.toml'
+MANIFEST = 'package.json'
 COMPONENT = 'component/extension.wasm'
 REQUIRED = {MANIFEST, COMPONENT}
 ID = re.compile(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+')
@@ -144,7 +143,10 @@ def read_zip(raw):
         broken_entry = archive.testzip()
         if broken_entry is not None:
             raise ValueError(f'archive entry failed its CRC check: {broken_entry!r}')
-        return tomllib.loads(archive.read(by_name[MANIFEST]).decode())
+        manifest = strict_json(archive.read(by_name[MANIFEST]).decode('utf-8'))
+        if not isinstance(manifest, dict):
+            raise ValueError('extension manifest must be a JSON object')
+        return manifest
 
 
 def verify(raw):

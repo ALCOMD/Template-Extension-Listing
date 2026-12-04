@@ -13,35 +13,46 @@ DEMO = Path(__file__).resolve().parent
 SITE_URL = 'https://alcomd.github.io/Template-Extension-Listing/'
 REPOSITORY_URL = 'https://github.com/ALCOMD/Template-Extension-Listing'
 COMPONENT_SHA256 = '1c8139618472c6b838c8107872582e7464893db4cf371524c2283dc299c2b726'
+DEMO_VERSION = '1.0.0'
 LISTING_TRANSLATIONS = {
     'zh-CN': {
-        'name': 'ALCOMD 扩展目录演示',
-        'description': '体验两个示例扩展。它们在 ALCOMD 中不会执行任何操作。',
+        'name': 'ALCOMD 扩展目录示例',
+        'description': '这是一个 ALCOMD 扩展发布目录示例。',
     },
     'ja-JP': {
-        'name': 'ALCOMD 拡張機能一覧のデモ',
-        'description': '2 つのサンプル拡張機能を試せます。どちらも ALCOMD 内では処理を実行しません。',
+        'name': 'ALCOMD 拡張機能カタログのサンプル',
+        'description': 'ALCOMD 拡張機能を掲載する配布カタログのサンプルです。',
     },
 }
 EXAMPLES = [
     {
-        'id': 'com.vrclearn.alcomd-listing-demo.project-notes',
-        'name': 'Example Project Notes',
-        'description': 'A sample project extension with two releases for trying version selection.',
-        'versions': ['0.5.0', '0.6.0'],
+        'id': 'com.vrclearn.alcomd.template-extension-listing.project',
+        'name': 'Project Extension Sample',
+        'description': 'Open ALCOMD from the catalog to review and install this sample extension.',
         'translations': {
-            'zh-CN': {'display_name': '项目笔记示例', 'description': '这个项目扩展有两个发行版本，可用于体验版本选择。'},
-            'ja-JP': {'display_name': 'プロジェクトノートのサンプル', 'description': '2 つのリリースがあり、バージョン選択を試せるプロジェクト拡張機能です。'},
+            'zh-CN': {
+                'display_name': '项目扩展示例',
+                'description': '从目录打开 ALCOMD，查看并安装这个示例扩展。',
+            },
+            'ja-JP': {
+                'display_name': 'プロジェクト拡張機能のサンプル',
+                'description': 'カタログから ALCOMD を開き、このサンプルの内容を確認してインストールできます。',
+            },
         },
     },
     {
-        'id': 'com.vrclearn.alcomd-listing-demo.workspace-tools',
-        'name': 'Example Workspace Tools',
-        'description': 'A sample workspace extension for trying installation from a different source.',
-        'versions': ['0.3.0'],
+        'id': 'com.vrclearn.alcomd.template-extension-listing.workspace',
+        'name': 'Workspace Extension Sample',
+        'description': 'Copy the extension source URL and add this sample manually in ALCOMD.',
         'translations': {
-            'zh-CN': {'display_name': '工作区工具示例', 'description': '这个工作区扩展可用于体验从另一个来源安装扩展。'},
-            'ja-JP': {'display_name': 'ワークスペースツールのサンプル', 'description': '別の提供元からのインストールを試せるワークスペース拡張機能です。'},
+            'zh-CN': {
+                'display_name': '工作区扩展示例',
+                'description': '复制扩展源地址，在 ALCOMD 中手动添加这个示例扩展。',
+            },
+            'ja-JP': {
+                'display_name': 'ワークスペース拡張機能のサンプル',
+                'description': '拡張機能ソースの URL をコピーして、このサンプルを ALCOMD に手動で追加できます。',
+            },
         },
     },
 ]
@@ -54,28 +65,9 @@ def load_component():
     return component
 
 
-def write_archive(path, example, version, component):
-    manifest = f'''schema = 1
-id = {json.dumps(example['id'])}
-name = {json.dumps(example['name'])}
-version = {json.dumps(version)}
-api = 1
-publisher_name = "VRCLearn"
-license = "AGPL-3.0-only"
-
-[entrypoints]
-component = "component/extension.wasm"
-
-[interfaces]
-required = []
-optional = []
-
-[permissions]
-required = []
-optional = []
-'''
+def write_archive(path, manifest, component):
     files = {
-        'alcomd-extension.toml': manifest.encode(),
+        'package.json': manifest,
         'component/extension.wasm': component,
     }
     with ZipFile(path, 'x', allowZip64=False) as archive:
@@ -97,8 +89,8 @@ def translation_lines(section, translations):
 def listing_toml():
     listing = [
         '[listing]',
-        'name = "ALCOMD Extension Listing Demo"',
-        'description = "Explore two sample extensions. They perform no actions in ALCOMD."',
+        'name = "ALCOMD Extension Catalog Example"',
+        'description = "Example listing of ALCOMD extensions."',
         'publisher = "ALCOMD"',
         'publisher_url = "https://github.com/ALCOMD"',
         f'site_url = "{SITE_URL}"',
@@ -117,22 +109,42 @@ def listing_toml():
 
 
 def write_fixture(output, component):
-    assets = output / 'public' / 'assets'
-    assets.mkdir(parents=True)
+    release = output / 'release'
+    release.mkdir(parents=True)
+    tag = f'v{DEMO_VERSION}'
     catalog = []
     for example in EXAMPLES:
-        for version in example['versions']:
-            archive = assets / f'{example["id"]}-{version}.alcomdextension'
-            write_archive(archive, example, version, component)
-            catalog.append({
-                'extension_id': example['id'],
-                'path': archive.relative_to(output).as_posix(),
-                'tag': f'v{version}',
-                'url': f'{SITE_URL}assets/{archive.name}',
-            })
+        asset_stem = f'{example["id"]}-{DEMO_VERSION}'
+        manifest = (json.dumps({
+            'schema': 1,
+            'id': example['id'],
+            'name': example['name'],
+            'version': DEMO_VERSION,
+            'api': 1,
+            'publisher_name': 'VRCLearn',
+            'license': 'AGPL-3.0-only',
+            'entrypoints': {'component': 'component/extension.wasm'},
+            'interfaces': {'required': [], 'optional': []},
+            'permissions': {'required': [], 'optional': []},
+        }, indent=4, ensure_ascii=False) + '\n').encode('utf-8')
+        archive = release / f'{asset_stem}.alcomdextension'
+        write_archive(archive, manifest, component)
+        (release / f'{asset_stem}.package.json').write_bytes(manifest)
+        catalog.append({
+            'extension_id': example['id'],
+            'path': archive.relative_to(output).as_posix(),
+            'tag': tag,
+            'url': f'{REPOSITORY_URL}/releases/download/{tag}/{archive.name}',
+        })
+    checksums = ''.join(
+        f'{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n'
+        for asset in sorted(release.iterdir())
+    )
+    (release / 'SHA256SUMS.txt').write_bytes(checksums.encode('ascii'))
     (output / 'listing.toml').write_text(listing_toml(), encoding='utf-8')
     (output / 'assets.json').write_text(json.dumps(catalog, indent=4) + '\n', encoding='utf-8')
     shutil.copyfile(DEMO / 'banner.png', output / 'banner.png')
+    (output / 'public').mkdir()
     shutil.copyfile(DEMO / 'SOURCE.md', output / 'public' / 'DEMO-SOURCE.md')
 
 
