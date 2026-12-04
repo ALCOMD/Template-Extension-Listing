@@ -7,12 +7,12 @@ Publish a Material 3 directory for one or more ALCOMD extensions. Each row repre
 ## Set up a listing
 
 1. Use **Use this template** to create a repository, then edit `listing.toml`. Set the listing name, publisher, public HTTPS URL and GitHub repository. You can add an optional 5:1 banner as a PNG, JPEG, or WebP file in the repository.
-2. Add a `[[extensions]]` entry for each signed extension ID. Set its category and description. The first entry supplies the source URL and install button above the searchable directory. Each row uses its own source URL.
-3. Publish signed `.alcomdextension` archives as GitHub Releases. Make each release tag match the signed SemVer, optionally with a `v` prefix. Use one release repository per extension and configure `release_repository` on each entry hosted elsewhere. Pin each `publisher_fingerprint` to its public signing identity.
+2. Add a `[[extensions]]` entry for each extension ID. Set its category and description. The first entry supplies the source URL and install button above the searchable directory. Each row uses its own source URL.
+3. Publish `.alcomdextension` archives as GitHub Releases. Make each release tag match the manifest version, optionally with a `v` prefix. Use one release repository per extension and configure `release_repository` on each entry hosted elsewhere.
 4. Run **Build extension listing** in Actions. It also runs after release changes in this repository. For releases in other repositories or releases published with a workflow token, run it manually.
 5. To publish to GitHub Pages, select **GitHub Actions** as the publishing source, set the repository variable `ALCOMD_PUBLISH_PAGES` to `true`, and run the workflow. You can use another HTTPS host by uploading the generated site artifact.
 
-The build verifies Ed25519 signatures against canonical package content, checks package IDs, SemVer and publisher keys, and writes one ALCOMD v1 source document per extension. The published site contains the Material Web bundle and its license notices. It loads its UI and data from the same host.
+The build validates extension archives, checks extension IDs and release versions, and writes one ALCOMD v1 source document per extension with each release archive's SHA-256. The published site contains the Material Web bundle and its license notices. It loads its UI and data from the same host.
 
 ## Local build
 
@@ -31,7 +31,7 @@ The page layout follows the published [VRChat listing example](https://vrchat-co
 
 ## Rebuild the example
 
-The example uses two no-op extensions signed with disposable publisher keys. The example tools generate the inputs and the public archive files in a fresh directory.
+The example uses two no-op extensions. The example tools generate the inputs and the public archive files in a fresh directory.
 
 ```sh
 python -B demos/build.py dist/demo-inputs
@@ -39,4 +39,4 @@ python -B tools/build_listing.py --config dist/demo-inputs/listing.toml --catalo
 node tools/build-material.mjs dist/demo-site
 ```
 
-Copy `dist/demo-inputs/public/` into `dist/demo-site/`, keeping the generated banner in `assets/`. Publish the archives and their indexes together since regenerating the example creates fresh demo signatures.
+Copy `dist/demo-inputs/public/` into `dist/demo-site/`, keeping the generated banner in `assets/`. Publish the archives together with the indexes that reference their SHA-256 values.

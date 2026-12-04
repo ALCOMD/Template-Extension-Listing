@@ -1,11 +1,10 @@
-"""Generate signed sample releases and input files for the public demo listing."""
+"""Generate sample releases and input files for the public demo listing."""
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -19,36 +18,41 @@ EXAMPLES = [
         'id': 'com.vrclearn.alcomd-listing-demo.project-notes',
         'name': 'Example Project Notes',
         'category': 'Project tools',
-        'description': 'A sample project extension with two signed releases for trying version selection.',
-        'versions': ['0.1.0', '0.2.0'],
+        'description': 'A sample project extension with two releases for trying version selection.',
+        'versions': ['0.3.0', '0.4.0'],
     },
     {
         'id': 'com.vrclearn.alcomd-listing-demo.workspace-tools',
         'name': 'Example Workspace Tools',
         'category': 'Workspace',
         'description': 'A sample workspace extension for trying installation from a different source.',
-        'versions': ['0.1.0'],
+        'versions': ['0.2.0'],
     },
 ]
 
 
-def sign_examples():
+def load_component():
     component = (DEMO / 'demo-component.wasm').read_bytes()
     if hashlib.sha256(component).hexdigest() != COMPONENT_SHA256:
         raise ValueError('the demo component does not match the published no-op fixture')
-    result = subprocess.run(
-        ['node', str(DEMO / 'sign.mjs')],
-        input=json.dumps({'examples': EXAMPLES, 'component': component.hex()}),
-        capture_output=True, text=True, timeout=30, check=True,
-    )
-    return component, json.loads(result.stdout)
+    return component
 
 
-def write_archive(path, release, component):
+def write_archive(path, example, version, component):
+    manifest = f'''schema = 1
+id = {json.dumps(example['id'])}
+name = {json.dumps(example['name'])}
+version = {json.dumps(version)}
+api = 1
+publisher_name = "VRCLearn"
+license = "AGPL-3.0-only"
+
+[entrypoints]
+component = "component/extension.wasm"
+'''
     files = {
-        'alcomd-extension.toml': release['manifest'].encode(),
+        'alcomd-extension.toml': manifest.encode(),
         'component/extension.wasm': component,
-        'META-INF/alcomd-signature-v1.json': json.dumps(release['signature']).encode(),
     }
     with ZipFile(path, 'x', allowZip64=False) as archive:
         for name, data in sorted(files.items()):
@@ -58,38 +62,42 @@ def write_archive(path, release, component):
             archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
 
 
-def write_fixture(output, component, signed_examples):
+def listing_toml():
     listing = [
         '[listing]',
         'name = "ALCOMD Extension Listing Demo"',
-        'description = "Explore two sample extensions. Both have signed releases and perform no actions in ALCOMD."',
+        'description = "Explore two sample extensions. They perform no actions in ALCOMD."',
         'publisher = "ALCOMD"',
         'publisher_url = "https://github.com/ALCOMD"',
         f'site_url = "{SITE_URL}"',
         f'repository_url = "{REPOSITORY_URL}"',
         'banner = "banner.png"',
     ]
-    assets = output / 'public' / 'assets'
-    assets.mkdir(parents=True)
-    catalog = []
-    for example, signed in zip(EXAMPLES, signed_examples, strict=True):
+    for example in EXAMPLES:
         listing.extend((
             '', '[[extensions]]',
             f'id = {json.dumps(example["id"])}',
             f'category = {json.dumps(example["category"])}',
             f'description = {json.dumps(example["description"])}',
-            f'publisher_fingerprint = {json.dumps(signed["fingerprint"])}',
         ))
-        for release in signed['releases']:
-            archive = assets / f'{example["id"]}-{release["version"]}.alcomdextension'
-            write_archive(archive, release, component)
+    return '\n'.join(listing) + '\n'
+
+
+def write_fixture(output, component):
+    assets = output / 'public' / 'assets'
+    assets.mkdir(parents=True)
+    catalog = []
+    for example in EXAMPLES:
+        for version in example['versions']:
+            archive = assets / f'{example["id"]}-{version}.alcomdextension'
+            write_archive(archive, example, version, component)
             catalog.append({
                 'extension_id': example['id'],
                 'path': archive.relative_to(output).as_posix(),
-                'tag': f'v{release["version"]}',
+                'tag': f'v{version}',
                 'url': f'{SITE_URL}assets/{archive.name}',
             })
-    (output / 'listing.toml').write_text('\n'.join(listing) + '\n', encoding='utf-8')
+    (output / 'listing.toml').write_text(listing_toml(), encoding='utf-8')
     (output / 'assets.json').write_text(json.dumps(catalog, indent=4) + '\n', encoding='utf-8')
     shutil.copyfile(DEMO / 'banner.png', output / 'banner.png')
     shutil.copyfile(DEMO / 'SOURCE.md', output / 'public' / 'DEMO-SOURCE.md')
@@ -98,11 +106,11 @@ def write_fixture(output, component, signed_examples):
 def generate(output):
     if output.exists() or output.is_symlink():
         raise ValueError('demo output directory already exists')
-    component, signed_examples = sign_examples()
+    component = load_component()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.demo-', dir=output.parent) as staging:
         fixture = Path(staging) / 'fixture'
-        write_fixture(fixture, component, signed_examples)
+        write_fixture(fixture, component)
         fixture.rename(output)
 
 
@@ -112,7 +120,7 @@ def main():
     args = parser.parse_args()
     try:
         generate(args.output)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError) as error:
         parser.exit(1, f'Demo build failed: {error}\n')
 
 

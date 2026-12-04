@@ -3,8 +3,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import struct
-import subprocess
 import sys
 import tempfile
 from urllib.parse import parse_qs, urlsplit
@@ -16,7 +14,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from build_listing import build_source, catalog_assets, load_config, local_assets, make_directory, write_output
 from github_releases import github_assets
-from release_package import CONTENT_DOMAIN, MANIFEST, SIGNATURE
+from release_package import COMPONENT, MANIFEST
 
 
 SETTINGS = '''
@@ -38,48 +36,15 @@ id = "test.example.two"
 category = "Tooling"
 '''
 
-MAKE_KEY = '''
-import {generateKeyPairSync} from 'node:crypto';
-const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-console.log(JSON.stringify({
-    public: publicKey.export({ format: 'jwk' }).x,
-    private: privateKey.export({ format: 'pem', type: 'pkcs8' }),
-}));
-'''
-
-SIGN_DIGEST = '''
-import { readFileSync } from 'node:fs';
-import { sign } from 'node:crypto';
-const { key, digest } = JSON.parse(readFileSync(0, 'utf8'));
-const message = Buffer.concat([Buffer.from('ALCOMD-EXT-SIGNATURE-V1\\0'), Buffer.from(digest, 'hex')]);
-console.log(sign(null, message, key).toString('hex'));
-'''
-
-
-def node(source, payload=None):
-    return subprocess.run(
-        ['node', '--input-type=module', '-e', source],
-        input=json.dumps(payload), text=True, capture_output=True, check=True, timeout=20,
-    ).stdout.strip()
-
-
-def archive(key, extension_id, version, api=1):
-    public = base64.urlsafe_b64decode(key['public'] + '=')
-    fingerprint = 'ed25519-sha256:' + hashlib.sha256(public).hexdigest()
+def archive(extension_id, version, api=1, publisher='Example', extra_path=None):
     manifest = (
-        f'schema = 1\nid = "{extension_id}"\nname = "Signed {extension_id}"\nversion = "{version}"\n'
-        f'api = {api}\npublisher_name = "Example"\npublisher_key_fingerprint = "{fingerprint}"\n'
+        f'schema = 1\nid = "{extension_id}"\nname = "{extension_id}"\nversion = "{version}"\n'
+        f'api = {api}\npublisher_name = "{publisher}"\nlicense = "AGPL-3.0-only"\n'
+        f'[entrypoints]\ncomponent = "{COMPONENT}"\n'
     ).encode()
-    files = {MANIFEST: manifest, 'component/extension.wasm': b'\x00asm\x0d\x00\x01\x00'}
-    digest = hashlib.sha256(CONTENT_DOMAIN)
-    for path, raw in sorted(files.items()):
-        name = path.encode()
-        digest.update(struct.pack('<I', len(name)) + name + struct.pack('<Q', len(raw)) + raw)
-    digest = digest.hexdigest()
-    files[SIGNATURE] = json.dumps({
-        'formatVersion': 1, 'algorithm': 'ed25519', 'packageDigest': digest, 'publicKey': public.hex(),
-        'publisherFingerprint': fingerprint, 'signature': node(SIGN_DIGEST, {'key': key['private'], 'digest': digest}),
-    }).encode()
+    files = {MANIFEST: manifest, COMPONENT: b'\x00asm\x0d\x00\x01\x00'}
+    if extra_path is not None:
+        files[extra_path] = b'not an extension component'
     output = io.BytesIO()
     with zipfile.ZipFile(output, 'w') as package:
         for path, raw in files.items():
@@ -88,28 +53,23 @@ def archive(key, extension_id, version, api=1):
 
 
 class DirectoryTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.key = json.loads(node(MAKE_KEY))
-        cls.other_key = json.loads(node(MAKE_KEY))
-
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.config = self.root / 'listing.toml'
         self.config.write_text(SETTINGS, encoding='utf-8')
 
-    def test_directory_keeps_each_signed_source_independent(self):
+    def test_directory_keeps_each_extension_source_independent(self):
         listing, entries = load_config(self.config)
         records = [
-            (entries[0].id, '1.0.0', 1, self.key),
-            (entries[0].id, '2.0.0-beta.2', 1, self.key),
-            (entries[0].id, '3.0.0', 2, self.key),
-            (entries[1].id, '1.0.0', 1, self.other_key),
+            (entries[0].id, '1.0.0', 1, 'First publisher'),
+            (entries[0].id, '2.0.0-beta.2', 1, 'Updated publisher'),
+            (entries[0].id, '3.0.0', 2, 'Updated publisher'),
+            (entries[1].id, '1.0.0', 1, 'Second publisher'),
         ]
         catalog = []
-        for extension_id, version, api, key in records:
+        for extension_id, version, api, publisher in records:
             name = f'{extension_id}-{version}.alcomdextension'
-            (self.root / name).write_bytes(archive(key, extension_id, version, api))
+            (self.root / name).write_bytes(archive(extension_id, version, api, publisher))
             catalog.append({
                 'extension_id': extension_id, 'path': name, 'tag': 'v' + version,
                 'url': f'https://example.invalid/packages/{name}',
@@ -122,11 +82,17 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual(len(sources), 2)
         first, second = page_data['extensions']
         self.assertEqual(first['downloadUrl'], catalog[0]['url'])
-        self.assertNotEqual(first['publisherFingerprint'], second['publisherFingerprint'])
+        self.assertEqual(first['publisher'], 'First publisher')
+        self.assertEqual(second['publisher'], 'Second publisher')
         for entry, row in zip(entries, page_data['extensions'], strict=True):
             index = sources[entry.source_path]
             self.assertEqual(index['format'], 'alcomd-extension-source-v1')
             self.assertEqual(set(index['packages']), {entry.id})
+            package = index['packages'][entry.id]
+            self.assertEqual(set(package), {'displayName', 'versions'} | ({'description'} if entry.description else set()))
+            for version, metadata in package['versions'].items():
+                blob = (self.root / f'{entry.id}-{version}.alcomdextension').read_bytes()
+                self.assertEqual(metadata['zipSHA256'], hashlib.sha256(blob).hexdigest())
             self.assertEqual(row['sourceUrl'], listing.site_url + entry.source_path)
             self.assertEqual(parse_qs(urlsplit(row['installUrl']).query), {'url': [row['sourceUrl']]})
         self.assertEqual(list(sources[entries[0].source_path]['packages'][entries[0].id]['versions']), ['3.0.0', '2.0.0-beta.2', '1.0.0'])
@@ -138,8 +104,10 @@ class DirectoryTests(unittest.TestCase):
         )
         view = self.root / 'output'
         write_output(view, listing, page_data, sources, site)
-        self.assertIn('Example &amp; directory', (view / 'index.html').read_text(encoding='utf-8'))
-        self.assertIn('Browse &lt;extensions&gt;', (view / 'index.html').read_text(encoding='utf-8'))
+        rendered = (view / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('Example &amp; directory', rendered)
+        self.assertIn('Browse &lt;extensions&gt;', rendered)
+        self.assertIn(first["sourceUrl"], rendered)
         script = (view / 'listing-data.js').read_text(encoding='utf-8')
         self.assertEqual(json.loads(script.removeprefix('export default ').removesuffix(';\n')), page_data)
         for path, index in sources.items():
@@ -153,7 +121,7 @@ class DirectoryTests(unittest.TestCase):
         (self.root / 'banner.png').write_bytes(image)
         listing, entries = load_config(self.config)
         by_id = {
-            entry.id: [('v1.0.0', 'https://example.invalid/' + entry.id, archive(self.key, entry.id, '1.0.0'))]
+            entry.id: [('v1.0.0', 'https://example.invalid/' + entry.id, archive(entry.id, '1.0.0'))]
             for entry in entries
         }
         page_data, indexes = make_directory(listing, entries, lambda entry: by_id[entry.id])
@@ -165,23 +133,32 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual((output / 'assets/banner.png').read_bytes(), image)
         self.assertIn('src="assets/banner.png"', (output / 'index.html').read_text(encoding='utf-8'))
 
-    def test_crossed_id_and_key_fail(self):
+    def test_wrong_id_or_version_and_duplicate_version_are_rejected(self):
         _, entries = load_config(self.config)
         one, two = entries
-        with self.assertRaisesRegex(ValueError, 'signed extension ID or version'):
-            build_source(one, [('v1.0.0', 'https://example.invalid/two', archive(self.key, two.id, '1.0.0'))])
+        for archive_id, version in [(two.id, '1.0.0'), (one.id, '2.0.0')]:
+            with self.subTest(archive_id=archive_id, version=version):
+                with self.assertRaisesRegex(ValueError, 'extension ID or version'):
+                    build_source(one, [('v1.0.0', 'https://example.invalid/archive', archive(archive_id, version))])
         versions = [
-            ('v1.0.0', 'https://example.invalid/one', archive(self.key, one.id, '1.0.0')),
-            ('v2.0.0', 'https://example.invalid/two', archive(self.other_key, one.id, '2.0.0')),
+            ('v1.0.0', 'https://example.invalid/one', archive(one.id, '1.0.0')),
+            ('v1.0.0', 'https://example.invalid/two', archive(one.id, '1.0.0', publisher='Updated publisher')),
         ]
-        with self.assertRaisesRegex(ValueError, 'different publisher fingerprint'):
+        with self.assertRaisesRegex(ValueError, 'duplicate release version'):
             build_source(one, versions)
+
+    def test_extension_release_rejects_entries_outside_the_package_roots(self):
+        _, entries = load_config(self.config)
+        entry = entries[0]
+        raw = archive(entry.id, '1.0.0', extra_path='metadata/extra.json')
+        with self.assertRaisesRegex(ValueError, 'unexpected archive root'):
+            build_source(entry, [('v1.0.0', 'https://example.invalid/archive', raw)])
 
     def test_distinct_packages_cannot_share_one_download_url(self):
         listing, entries = load_config(self.config)
 
         def package_with_shared_url(entry):
-            return [('v1.0.0', 'https://example.invalid/shared', archive(self.key, entry.id, '1.0.0'))]
+            return [('v1.0.0', 'https://example.invalid/shared', archive(entry.id, '1.0.0'))]
 
         with self.assertRaisesRegex(ValueError, 'shares a release download URL'):
             make_directory(listing, entries, package_with_shared_url)
@@ -196,7 +173,7 @@ class DirectoryTests(unittest.TestCase):
 
     def test_github_asset_download_is_anonymous(self):
         _, entries = load_config(self.config)
-        raw = archive(self.key, entries[0].id, '1.0.0')
+        raw = archive(entries[0].id, '1.0.0')
         url = 'https://github.com/example/extension/releases/download/v1.0.0/example.alcomdextension'
         attachment = {
             'name': 'example.alcomdextension', 'state': 'uploaded', 'browser_download_url': url,

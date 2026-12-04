@@ -21,7 +21,6 @@ function showDetails(extension) {
     setText(details, '#details-description', extension.description);
     setText(details, '#details-id', extension.id);
     setText(details, '#details-publisher', extension.publisher);
-    setText(details, '#details-fingerprint', extension.publisherFingerprint);
     detailsSource.value = extension.sourceUrl;
     document.querySelector('#details-status').textContent = '';
     details.show();

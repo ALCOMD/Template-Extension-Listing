@@ -1,14 +1,11 @@
-"""Read public release metadata only after verifying the signed ZIP content."""
+"""Read public release metadata from a validated ALCOMD extension archive."""
 
 from dataclasses import dataclass
 import hashlib
 import io
 import json
-from pathlib import Path
 import re
 import stat
-import struct
-import subprocess
 import tomllib
 import unicodedata
 import zipfile
@@ -18,18 +15,17 @@ MAX_ARCHIVE_BYTES = 64 * 1024**2
 MAX_FILE_BYTES = 32 * 1024**2
 MAX_TOTAL_BYTES = 128 * 1024**2
 MANIFEST = 'alcomd-extension.toml'
-SIGNATURE = 'META-INF/alcomd-signature-v1.json'
 COMPONENT = 'component/extension.wasm'
-REQUIRED = {MANIFEST, SIGNATURE, COMPONENT}
-CONTENT_DOMAIN = b'ALCOMD-EXT-CONTENT-SHA256-V1\0'
+REQUIRED = {MANIFEST, COMPONENT}
 ID = re.compile(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+')
-FINGERPRINT = re.compile(r'ed25519-sha256:[0-9a-f]{64}')
 VERSION = re.compile(
     r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
     r'(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?'
     r'(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?'
 )
-FILE_LIMITS = {MANIFEST: 65536, SIGNATURE: 8192}
+FILE_LIMITS = {MANIFEST: 65536}
+REQUIRED_MANIFEST = {'schema', 'id', 'name', 'version', 'api', 'publisher_name', 'license', 'entrypoints'}
+OPTIONAL_MANIFEST = {'resources', 'installation_terms', 'local_ipc_targets', 'cli', 'mcp', 'ui', 'interfaces', 'permissions'}
 
 
 @dataclass(frozen=True)
@@ -39,7 +35,6 @@ class Package:
     publisher: str
     version: str
     api: int
-    fingerprint: str
     archive_sha256: str
 
 
@@ -61,12 +56,6 @@ def strict_json(raw):
 def validate_id(value):
     if not isinstance(value, str) or len(value) > 255 or not ID.fullmatch(value):
         raise ValueError('invalid extension ID')
-    return value
-
-
-def validate_fingerprint(value):
-    if not isinstance(value, str) or not FINGERPRINT.fullmatch(value):
-        raise ValueError('invalid publisher fingerprint')
     return value
 
 
@@ -128,7 +117,7 @@ def read_zip(raw):
             if entry.flag_bits & 1 or entry.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
                 raise ValueError('archive entry has unsupported encryption or compression')
             if directory:
-                if entry.file_size or not (name in {'META-INF', 'component'} or name.startswith('component/')):
+                if entry.file_size or not (name == 'component' or name.startswith('component/')):
                     raise ValueError('invalid archive directory')
                 directories.add(alias)
                 continue
@@ -149,52 +138,20 @@ def read_zip(raw):
                 if parent in regular_names:
                     raise ValueError('archive file conflicts with a directory')
                 parent = parent.rpartition('/')[0]
-        digest = hashlib.sha256(CONTENT_DOMAIN)
-        for name in sorted(by_name, key=lambda name: name.encode()):
-            if name == SIGNATURE:
-                continue
-            path_bytes = name.encode()
-            entry = by_name[name]
-            digest.update(struct.pack('<I', len(path_bytes)))
-            digest.update(path_bytes)
-            digest.update(struct.pack('<Q', entry.file_size))
-            with archive.open(entry) as source:
-                for block in iter(lambda: source.read(64 * 1024), b''):
-                    digest.update(block)
-        manifest = tomllib.loads(archive.read(by_name[MANIFEST]).decode())
-        envelope = strict_json(archive.read(by_name[SIGNATURE]).decode())
-    return manifest, envelope, digest.hexdigest()
+        broken_entry = archive.testzip()
+        if broken_entry is not None:
+            raise ValueError(f'archive entry failed its CRC check: {broken_entry!r}')
+        return tomllib.loads(archive.read(by_name[MANIFEST]).decode())
 
 
 def verify(raw):
     if not 0 < len(raw) <= MAX_ARCHIVE_BYTES:
         raise ValueError('archive is empty or exceeds 64 MiB')
-    manifest, envelope, digest = read_zip(raw)
-    if not isinstance(envelope, dict) or set(envelope) != {
-        'formatVersion', 'algorithm', 'packageDigest', 'publicKey', 'publisherFingerprint', 'signature',
-    }:
-        raise ValueError('invalid signature envelope fields')
-    public = envelope['publicKey']
-    signature = envelope['signature']
-    if (
-        type(envelope['formatVersion']) is not int or envelope['formatVersion'] != 1
-        or envelope['algorithm'] != 'ed25519' or envelope['packageDigest'] != digest
-        or not isinstance(public, str) or not re.fullmatch(r'[0-9a-f]{64}', public)
-        or not isinstance(signature, str) or not re.fullmatch(r'[0-9a-f]{128}', signature)
-    ):
-        raise ValueError('invalid signature envelope or content digest')
-    fingerprint = 'ed25519-sha256:' + hashlib.sha256(bytes.fromhex(public)).hexdigest()
-    if any(value != fingerprint for value in (
-        envelope['publisherFingerprint'], manifest.get('publisher_key_fingerprint'),
-    )):
-        raise ValueError('signed package publisher fingerprints do not match')
-    result = subprocess.run(
-        ['node', str(Path(__file__).with_name('verify_signature.mjs'))],
-        input=json.dumps({'digest': digest, 'publicKey': public, 'signature': signature}),
-        text=True, capture_output=True, timeout=20, check=False,
-    )
-    if result.returncode:
-        raise ValueError('Ed25519 signature did not verify')
+    manifest = read_zip(raw)
+    if REQUIRED_MANIFEST - manifest.keys() or manifest.keys() - (REQUIRED_MANIFEST | OPTIONAL_MANIFEST):
+        raise ValueError('invalid extension manifest fields')
+    if manifest['entrypoints'] != {'component': COMPONENT}:
+        raise ValueError('invalid extension component entrypoint')
     extension_id = validate_id(manifest.get('id'))
     version = manifest.get('version')
     semver_order(version)
@@ -204,7 +161,7 @@ def verify(raw):
     if type(manifest.get('schema')) is not int or manifest['schema'] != 1 or type(api) is not int or not 1 <= api <= 2**32 - 1:
         raise ValueError('invalid extension manifest schema or API major')
     if not isinstance(name, str) or not name.strip() or len(name) > 120:
-        raise ValueError('invalid signed extension display name')
+        raise ValueError('invalid extension display name')
     if not isinstance(publisher, str) or not publisher.strip() or len(publisher) > 120:
-        raise ValueError('invalid signed publisher display name')
-    return Package(extension_id, name, publisher, version, api, fingerprint, hashlib.sha256(raw).hexdigest())
+        raise ValueError('invalid publisher display name')
+    return Package(extension_id, name, publisher, version, api, hashlib.sha256(raw).hexdigest())

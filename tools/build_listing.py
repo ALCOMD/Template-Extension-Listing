@@ -1,4 +1,4 @@
-"""Generate an extension directory and a signed-release source for each entry."""
+"""Generate an extension directory and a release source for each entry."""
 
 import argparse
 from dataclasses import dataclass
@@ -18,7 +18,7 @@ import zipfile
 
 from github_releases import github_assets
 from release_package import (
-    MAX_ARCHIVE_BYTES, path_name, semver_order, strict_json, validate_fingerprint, validate_id, verify,
+    MAX_ARCHIVE_BYTES, path_name, semver_order, strict_json, validate_id, verify,
 )
 
 
@@ -48,7 +48,6 @@ class Entry:
     display_name: str | None
     description: str
     release_repository: str | None
-    publisher_fingerprint: str | None
 
     @property
     def source_path(self):
@@ -149,7 +148,7 @@ def load_config(path):
     entries = []
     ids = set()
     for entry in extensions:
-        fields(entry, '[[extensions]]', {'id', 'category'}, {'display_name', 'description', 'release_repository', 'publisher_fingerprint'})
+        fields(entry, '[[extensions]]', {'id', 'category'}, {'display_name', 'description', 'release_repository'})
         extension_id = validate_id(entry['id'])
         if extension_id in ids:
             raise ValueError(f'duplicate configured extension ID {extension_id}')
@@ -159,13 +158,11 @@ def load_config(path):
             raise ValueError('an extension description must be at most 2048 UTF-8 bytes')
         if 'display_name' in entry:
             text(entry['display_name'], 'display_name', 120)
-        if 'publisher_fingerprint' in entry:
-            validate_fingerprint(entry['publisher_fingerprint'])
         if 'release_repository' in entry:
             validate_repository(entry['release_repository'])
         entries.append(Entry(
             extension_id, text(entry['category'], 'category', 64), entry.get('display_name'),
-            description, entry.get('release_repository'), entry.get('publisher_fingerprint'),
+            description, entry.get('release_repository'),
         ))
     return settings, entries
 
@@ -199,16 +196,12 @@ def local_assets(records):
 def build_source(entry, assets):
     versions = {}
     urls = set()
-    signing_key = entry.publisher_fingerprint
     for tag, url, raw in assets:
         try:
             https_url(url)
             package = verify(raw)
             if package.extension_id != entry.id or package.version != tag.removeprefix('v'):
-                raise ValueError('signed extension ID or version does not match the configured entry and tag')
-            signing_key = signing_key or package.fingerprint
-            if package.fingerprint != signing_key:
-                raise ValueError('release has a different publisher fingerprint')
+                raise ValueError('extension ID or version does not match the configured entry and tag')
             if package.version in versions or url in urls:
                 raise ValueError('duplicate release version or download URL')
         except (ValueError, zipfile.BadZipFile) as error:
@@ -223,7 +216,6 @@ def build_source(entry, assets):
     featured, download_url = stable or (supported or ordered)[0]
     item = {
         'displayName': entry.display_name or featured.display_name,
-        'publisherFingerprint': signing_key,
         'versions': {
             package.version: {'apiMajor': package.api, 'url': url, 'zipSHA256': package.archive_sha256}
             for package, url in ordered
@@ -252,7 +244,6 @@ def make_directory(listing, entries, assets_for):
             'description': entry.description,
             'category': entry.category,
             'publisher': featured.publisher,
-            'publisherFingerprint': featured.fingerprint,
             'sourceUrl': source_url,
             'installUrl': 'alcomd://extensions/add?' + urlencode({'url': source_url}, quote_via=quote),
             'downloadUrl': download_url,
