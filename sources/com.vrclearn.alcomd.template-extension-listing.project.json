@@ -1,0 +1,16 @@
+{
+  "format": "alcomd-extension-source-v1",
+  "packages": {
+    "com.vrclearn.alcomd.template-extension-listing.project": {
+      "displayName": "Project Extension Sample",
+      "versions": {
+        "1.0.0": {
+          "apiMajor": 1,
+          "url": "https://github.com/ALCOMD/Template-Extension-Listing/releases/download/v1.0.0/com.vrclearn.alcomd.template-extension-listing.project-1.0.0.alcomdextension",
+          "zipSHA256": "6a3fd91d9fd1b14a739e0744fb8d4cdbca7cd9139f2d877c3ca3519bd0bde24b"
+        }
+      },
+      "description": "Open ALCOMD from the catalog to review and install this sample extension."
+    }
+  }
+}

@@ -14,6 +14,11 @@ let locale;
 let t;
 let openExtension;
 
+// Material Web can mark the dialog as scrollable before its first overflow observation.
+const detailScrollStyles = new CSSStyleSheet();
+detailScrollStyles.replaceSync('.scrollable .scroller { overflow-y: auto; }');
+details.shadowRoot.adoptedStyleSheets.push(detailScrollStyles);
+
 function setText(parent, selector, text) {
     const element = parent.querySelector(selector);
     element.textContent = text;
@@ -68,7 +73,7 @@ function extensionRow(extension) {
         className: 'extension-row',
         cells: [
             createElement('div', { className: 'extension-summary' },
-                createElement('strong', { className: 'extension-name md-typescale-title-medium' }, name),
+                createElement('strong', { className: 'extension-name' }, name),
                 createElement('p', { className: 'extension-description', hidden: !description }, description),
                 createElement('code', { className: 'extension-id' }, extension.id)),
             createElement('div', null,
