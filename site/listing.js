@@ -73,7 +73,7 @@ function extensionRow(extension) {
         className: 'extension-row',
         cells: [
             createElement('div', { className: 'extension-summary' },
-                createElement('strong', { className: 'extension-name md-typescale-title-medium' }, name),
+                createElement('strong', { className: 'extension-name' }, name),
                 createElement('p', { className: 'extension-description', hidden: !description }, description),
                 createElement('code', { className: 'extension-id' }, extension.id)),
             createElement('div', null,
