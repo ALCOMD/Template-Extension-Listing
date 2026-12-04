@@ -28,12 +28,10 @@ repository_url = "https://github.com/example/listing"
 
 [[extensions]]
 id = "test.example.one"
-category = "Testing"
 description = "The first extension"
 
 [[extensions]]
 id = "test.example.two"
-category = "Tooling"
 '''
 
 def archive(extension_id, version, api=1, publisher='Example', extra_path=None):
@@ -81,6 +79,7 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual([row['id'] for row in page_data['extensions']], [entry.id for entry in entries])
         self.assertEqual(len(sources), 2)
         first, second = page_data['extensions']
+        self.assertEqual(first['version'], '1.0.0')
         self.assertEqual(first['downloadUrl'], catalog[0]['url'])
         self.assertEqual(first['publisher'], 'First publisher')
         self.assertEqual(second['publisher'], 'Second publisher')
@@ -99,7 +98,7 @@ class DirectoryTests(unittest.TestCase):
         site = self.root / 'site'
         site.mkdir()
         (site / 'index.html').write_text(
-            '<title>$listing_name</title>$asset_banner $listing_description $publisher $featured_source_url',
+            '<title>$listing_name</title>$asset_banner $listing_description $publisher <noscript><ul>$noscript_install_links</ul></noscript>',
             encoding='utf-8',
         )
         view = self.root / 'output'
@@ -107,13 +106,75 @@ class DirectoryTests(unittest.TestCase):
         rendered = (view / 'index.html').read_text(encoding='utf-8')
         self.assertIn('Example &amp; directory', rendered)
         self.assertIn('Browse &lt;extensions&gt;', rendered)
-        self.assertIn(first["sourceUrl"], rendered)
+        for row in (first, second):
+            self.assertIn(f'<li><a href="{row["installUrl"]}">', rendered)
         script = (view / 'listing-data.js').read_text(encoding='utf-8')
         self.assertEqual(json.loads(script.removeprefix('export default ').removesuffix(';\n')), page_data)
         for path, index in sources.items():
             self.assertEqual(json.loads((view / path).read_text(encoding='utf-8')), index)
         with self.assertRaisesRegex(ValueError, 'already exists'):
             write_output(view, listing, page_data, sources, site)
+
+    def test_translations_only_affect_web_content(self):
+        listing, entries = load_config(self.config)
+        assets = {
+            entry.id: [('v1.0.0', 'https://example.invalid/' + entry.id, archive(entry.id, '1.0.0'))]
+            for entry in entries
+        }
+        data, sources = make_directory(listing, entries, lambda entry: assets[entry.id])
+        translated_config = SETTINGS.replace('[[extensions]]', '''[listing.translations.zh-CN]
+name = "示例目录"
+
+[listing.translations.ja-JP]
+description = "拡張機能を探す"
+
+[[extensions]]''', 1).replace('description = "The first extension"', '''description = "The first extension"
+
+[extensions.translations.zh-CN]
+display_name = "示例扩展"
+description = ""
+
+[extensions.translations.en-US]
+display_name = "A web-only title"''')
+        self.config.write_text(translated_config, encoding='utf-8')
+        translated_listing, translated_entries = load_config(self.config)
+        localized, localized_sources = make_directory(translated_listing, translated_entries, lambda entry: assets[entry.id])
+
+        self.assertEqual(localized['translations'], {'zh-CN': {'name': '示例目录'}, 'ja-JP': {'description': '拡張機能を探す'}})
+        first, second = localized['extensions']
+        self.assertEqual(first['translations'], {
+            'zh-CN': {'displayName': '示例扩展', 'description': ''},
+            'en-US': {'displayName': 'A web-only title'},
+        })
+        self.assertEqual(first['displayName'], 'test.example.one')
+        self.assertEqual(first['description'], 'The first extension')
+        self.assertNotIn('translations', second)
+
+        site = self.root / 'site'
+        site.mkdir()
+        (site / 'index.html').write_text('<title>$listing_name</title>', encoding='utf-8')
+        original = self.root / 'original'
+        translated = self.root / 'translated'
+        write_output(original, listing, data, sources, site)
+        write_output(translated, translated_listing, localized, localized_sources, site)
+        for path in sources:
+            self.assertEqual((original / path).read_bytes(), (translated / path).read_bytes())
+        module = (translated / 'listing-data.js').read_text(encoding='utf-8')
+        self.assertEqual(json.loads(module.removeprefix('export default ').removesuffix(';\n')), localized)
+
+    def test_translation_validation(self):
+        invalid = (
+            ('[extensions.translations.fr-FR]\ndisplay_name = "Example"', 'unknown fields'),
+            ('[extensions.translations.zh-CN]\nname = "Example"', 'unknown fields'),
+            ('[extensions.translations.zh-CN]\ndisplay_name = " "', '120 characters'),
+            ('[extensions.translations.zh-CN]\ndescription = 50', '2048 characters'),
+            ('[extensions.translations.ja-JP]\ndescription = "' + '拡' * 683 + '"', '2048 UTF-8 bytes'),
+        )
+        for translation, error in invalid:
+            with self.subTest(error=error):
+                self.config.write_text(SETTINGS + '\n' + translation, encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, error):
+                    load_config(self.config)
 
     def test_local_banner_is_copied_as_an_image(self):
         self.config.write_text(SETTINGS.replace('[listing]', '[listing]\nbanner = "banner.png"'), encoding='utf-8')

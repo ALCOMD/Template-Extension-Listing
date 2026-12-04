@@ -13,20 +13,36 @@ DEMO = Path(__file__).resolve().parent
 SITE_URL = 'https://alcomd.github.io/Template-Extension-Listing/'
 REPOSITORY_URL = 'https://github.com/ALCOMD/Template-Extension-Listing'
 COMPONENT_SHA256 = '1c8139618472c6b838c8107872582e7464893db4cf371524c2283dc299c2b726'
+LISTING_TRANSLATIONS = {
+    'zh-CN': {
+        'name': 'ALCOMD 扩展目录演示',
+        'description': '体验两个示例扩展。它们在 ALCOMD 中不会执行任何操作。',
+    },
+    'ja-JP': {
+        'name': 'ALCOMD 拡張機能一覧のデモ',
+        'description': '2 つのサンプル拡張機能を試せます。どちらも ALCOMD 内では処理を実行しません。',
+    },
+}
 EXAMPLES = [
     {
         'id': 'com.vrclearn.alcomd-listing-demo.project-notes',
         'name': 'Example Project Notes',
-        'category': 'Project tools',
         'description': 'A sample project extension with two releases for trying version selection.',
         'versions': ['0.3.0', '0.4.0'],
+        'translations': {
+            'zh-CN': {'display_name': '项目笔记示例', 'description': '这个项目扩展有两个发行版本，可用于体验版本选择。'},
+            'ja-JP': {'display_name': 'プロジェクトノートのサンプル', 'description': '2 つのリリースがあり、バージョン選択を試せるプロジェクト拡張機能です。'},
+        },
     },
     {
         'id': 'com.vrclearn.alcomd-listing-demo.workspace-tools',
         'name': 'Example Workspace Tools',
-        'category': 'Workspace',
         'description': 'A sample workspace extension for trying installation from a different source.',
         'versions': ['0.2.0'],
+        'translations': {
+            'zh-CN': {'display_name': '工作区工具示例', 'description': '这个工作区扩展可用于体验从另一个来源安装扩展。'},
+            'ja-JP': {'display_name': 'ワークスペースツールのサンプル', 'description': '別の提供元からのインストールを試せるワークスペース拡張機能です。'},
+        },
     },
 ]
 
@@ -62,6 +78,14 @@ component = "component/extension.wasm"
             archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
 
 
+def translation_lines(section, translations):
+    for locale, fields in translations.items():
+        yield ''
+        yield f'[{section}.translations.{locale}]'
+        for field, value in fields.items():
+            yield f'{field} = {json.dumps(value, ensure_ascii=False)}'
+
+
 def listing_toml():
     listing = [
         '[listing]',
@@ -73,13 +97,14 @@ def listing_toml():
         f'repository_url = "{REPOSITORY_URL}"',
         'banner = "banner.png"',
     ]
+    listing.extend(translation_lines('listing', LISTING_TRANSLATIONS))
     for example in EXAMPLES:
         listing.extend((
             '', '[[extensions]]',
             f'id = {json.dumps(example["id"])}',
-            f'category = {json.dumps(example["category"])}',
             f'description = {json.dumps(example["description"])}',
         ))
+        listing.extend(translation_lines('extensions', example['translations']))
     return '\n'.join(listing) + '\n'
 
 

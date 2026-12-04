@@ -27,6 +27,7 @@ MAX_EXTENSIONS = 32
 MAX_VERSIONS = 256
 MAX_INDEX_BYTES = 1024**2
 MAX_BANNER_BYTES = 8 * 1024**2
+SUPPORTED_LOCALES = {'en-US', 'zh-CN', 'ja-JP'}
 REPOSITORY = re.compile(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+')
 
 
@@ -39,15 +40,16 @@ class Listing:
     site_url: str
     repository_url: str
     banner: Path | None
+    translations: dict[str, dict[str, str]]
 
 
 @dataclass(frozen=True)
 class Entry:
     id: str
-    category: str
     display_name: str | None
     description: str
     release_repository: str | None
+    translations: dict[str, dict[str, str]]
 
     @property
     def source_path(self):
@@ -101,6 +103,36 @@ def text(value, name, limit, optional=False):
     return value
 
 
+def extension_description(value, name):
+    description = text(value, name, 2048, optional=True)
+    if len(description.encode()) > 2048:
+        raise ValueError(f'{name} must contain at most 2048 UTF-8 bytes')
+    return description
+
+
+def read_translations(value, section, name_field):
+    section += '.translations'
+    fields(value, section, set(), SUPPORTED_LOCALES)
+    translations = {}
+    for locale, translation in value.items():
+        label = f'{section}.{locale}'
+        fields(translation, label, set(), {name_field, 'description'})
+        localized = {}
+        if name_field in translation:
+            output_name = 'displayName' if name_field == 'display_name' else 'name'
+            localized[output_name] = text(translation[name_field], f'{label}.{name_field}', 120)
+        if 'description' in translation:
+            description_label = f'{label}.description'
+            localized['description'] = (
+                extension_description(translation['description'], description_label)
+                if name_field == 'display_name'
+                else text(translation['description'], description_label, 2048, optional=True)
+            )
+        if localized:
+            translations[locale] = localized
+    return translations
+
+
 def banner_file(directory, banner):
     relative = Path(text(banner, 'banner', 512))
     resolved_directory = directory.resolve()
@@ -128,7 +160,7 @@ def load_config(path):
     data = tomllib.loads(read_bounded(path, 256 * 1024).decode())
     fields(data, 'listing.toml', {'listing', 'extensions'}, set())
     listing = data['listing']
-    fields(listing, '[listing]', {'name', 'description', 'publisher', 'site_url', 'repository_url'}, {'publisher_url', 'banner'})
+    fields(listing, '[listing]', {'name', 'description', 'publisher', 'site_url', 'repository_url'}, {'publisher_url', 'banner', 'translations'})
     site = https_url(listing['site_url'])
     if '?' in listing['site_url'] or not site.path.endswith('/'):
         raise ValueError('site_url must be the HTTPS site root ending in / with no query')
@@ -141,6 +173,7 @@ def load_config(path):
         text(listing['description'], 'description', 2048, optional=True),
         text(listing['publisher'], 'publisher', 120),
         listing.get('publisher_url'), listing['site_url'], listing['repository_url'], banner,
+        read_translations(listing.get('translations', {}), '[listing]', 'name'),
     )
     extensions = data['extensions']
     if not isinstance(extensions, list) or not 1 <= len(extensions) <= MAX_EXTENSIONS:
@@ -148,21 +181,20 @@ def load_config(path):
     entries = []
     ids = set()
     for entry in extensions:
-        fields(entry, '[[extensions]]', {'id', 'category'}, {'display_name', 'description', 'release_repository'})
+        fields(entry, '[[extensions]]', {'id'}, {'display_name', 'description', 'release_repository', 'translations'})
         extension_id = validate_id(entry['id'])
         if extension_id in ids:
             raise ValueError(f'duplicate configured extension ID {extension_id}')
         ids.add(extension_id)
-        description = text(entry.get('description', ''), 'description', 2048, optional=True)
-        if len(description.encode()) > 2048:
-            raise ValueError('an extension description must be at most 2048 UTF-8 bytes')
+        description = extension_description(entry.get('description', ''), 'extension description')
         if 'display_name' in entry:
             text(entry['display_name'], 'display_name', 120)
         if 'release_repository' in entry:
             validate_repository(entry['release_repository'])
         entries.append(Entry(
-            extension_id, text(entry['category'], 'category', 64), entry.get('display_name'),
+            extension_id, entry.get('display_name'),
             description, entry.get('release_repository'),
+            read_translations(entry.get('translations', {}), '[[extensions]]', 'display_name'),
         ))
     return settings, entries
 
@@ -238,17 +270,20 @@ def make_directory(listing, entries, assets_for):
         urls.update(version_urls)
         sources[entry.source_path] = index
         source_url = listing.site_url + entry.source_path
-        records.append({
+        record = {
             'id': entry.id,
             'displayName': index['packages'][entry.id]['displayName'],
             'description': entry.description,
-            'category': entry.category,
+            'version': featured.version,
             'publisher': featured.publisher,
             'sourceUrl': source_url,
             'installUrl': 'alcomd://extensions/add?' + urlencode({'url': source_url}, quote_via=quote),
             'downloadUrl': download_url,
-        })
-    return {
+        }
+        if entry.translations:
+            record['translations'] = entry.translations
+        records.append(record)
+    directory = {
         'name': listing.name,
         'description': listing.description,
         'publisher': listing.publisher,
@@ -256,25 +291,30 @@ def make_directory(listing, entries, assets_for):
         'repositoryUrl': listing.repository_url,
         'banner': f'assets/banner{listing.banner.suffix.lower()}' if listing.banner else None,
         'extensions': records,
-    }, sources
+    }
+    if listing.translations:
+        directory['translations'] = listing.translations
+    return directory, sources
 
 
 def render_page(data, html):
-    first = data['extensions'][0]
     publisher = escape(data['publisher'])
     if data['publisherUrl']:
         publisher = f'<a href="{escape(data["publisherUrl"])}">{publisher}</a>'
     banner = ''
     if data['banner']:
         banner = f'<img class="listing-banner" src="{escape(data["banner"])}" width="900" height="180" alt="">'
+    install_links = ''.join(
+        f'<li><a href="{escape(entry["installUrl"])}">{escape(entry["displayName"])}</a></li>'
+        for entry in data['extensions']
+    )
     return Template(html).substitute(
         listing_name=escape(data['name']),
         listing_description=escape(data['description']),
         publisher=publisher,
         repository_url=escape(data['repositoryUrl']),
         asset_banner=banner,
-        featured_source_url=escape(first['sourceUrl']),
-        featured_install_url=escape(first['installUrl']),
+        noscript_install_links=install_links,
     )
 
 

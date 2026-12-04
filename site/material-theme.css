@@ -49,3 +49,10 @@
     --md-outlined-text-field-container-shape: var(--md-sys-shape-corner-medium);
     --md-menu-container-shape: var(--md-sys-shape-corner-medium);
 }
+
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+
+:root:lang(ja) {
+    --md-ref-typeface-brand: "Noto Sans", "Noto Sans JP", "Noto Sans CJK JP", system-ui, sans-serif;
+}

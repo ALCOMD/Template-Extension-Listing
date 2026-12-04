@@ -1,14 +1,18 @@
-import './material.js';
+import { createElement, createRoot, DesktopList } from './material.js';
 import listing from './listing-data.js';
+import { createTranslator, resolveLocale } from './messages.js';
 
-const source = document.querySelector('#source-url');
-const help = document.querySelector('#install-help');
+const toolbar = document.querySelector('#listing-toolbar');
+const preferenceMenus = toolbar.querySelectorAll('[data-preference]');
 const details = document.querySelector('#extension-details');
 const detailsSource = document.querySelector('#details-source');
+const detailsStatus = document.querySelector('#details-status');
 const menu = document.querySelector('#extension-menu');
 const download = document.querySelector('#download-extension');
-const results = document.querySelector('#extension-rows');
-const template = document.querySelector('#extension-row');
+const directory = createRoot(document.querySelector('#extension-directory'));
+let locale;
+let t;
+let openExtension;
 
 function setText(parent, selector, text) {
     const element = parent.querySelector(selector);
@@ -16,79 +20,171 @@ function setText(parent, selector, text) {
     element.hidden = !text;
 }
 
-function showDetails(extension) {
-    setText(details, '#details-title', extension.displayName);
-    setText(details, '#details-description', extension.description);
+function localizedText(record, key) {
+    return record.translations?.[locale]?.[key] ?? record[key];
+}
+
+function renderDetails(extension) {
+    const name = localizedText(extension, 'displayName');
+    const description = localizedText(extension, 'description');
+    details.ariaLabel = name;
+    setText(details, '#details-title', name);
+    setText(details, '#details-description', description);
+    details.querySelector('#details-information').hidden = !description;
     setText(details, '#details-id', extension.id);
+    setText(details, '#details-version', `v${extension.version}`);
     setText(details, '#details-publisher', extension.publisher);
     detailsSource.value = extension.sourceUrl;
-    document.querySelector('#details-status').textContent = '';
+}
+
+function showDetails(extension) {
+    openExtension = extension;
+    renderDetails(extension);
+    detailsStatus.textContent = '';
     details.show();
 }
 
 menu.addEventListener('closed', () => menu.anchorElement?.setAttribute('aria-expanded', 'false'));
 
-const rows = listing.extensions.map(extension => {
-    const row = template.content.firstElementChild.cloneNode(true);
-    setText(row, '.extension-name', extension.displayName);
-    setText(row, '.extension-description', extension.description);
-    setText(row, '.extension-id', extension.id);
-    setText(row, '.extension-type', extension.category);
+function rowIcon(name) {
+    return createElement('md-icon', null, createElement('svg', { 'aria-hidden': true },
+        createElement('use', { href: `#icon-${name}` })));
+}
 
-    const install = row.querySelector('.install-extension');
-    install.setAttribute('href', extension.installUrl);
-    install.setAttribute('aria-label', `Install ${extension.displayName} in ALCOMD`);
+function showActions(anchor, extension) {
+    menu.anchorElement?.setAttribute('aria-expanded', 'false');
+    download.href = extension.downloadUrl;
+    menu.anchorElement = anchor;
+    anchor.setAttribute('aria-expanded', 'true');
+    menu.show();
+}
 
-    const info = row.querySelector('.show-details');
-    info.setAttribute('aria-label', `Details for ${extension.displayName}`);
-    info.addEventListener('click', () => showDetails(extension));
-
-    const more = row.querySelector('.show-menu');
-    more.setAttribute('aria-label', `More actions for ${extension.displayName}`);
-    more.addEventListener('click', () => {
-        download.href = extension.downloadUrl;
-        menu.anchorElement = more;
-        more.setAttribute('aria-expanded', 'true');
-        menu.show();
-    });
-
-    results.append(row);
-    return { row, name: extension.displayName.toLowerCase(), id: extension.id.toLowerCase() };
-});
+function extensionRow(extension) {
+    const name = localizedText(extension, 'displayName');
+    const description = localizedText(extension, 'description');
+    const values = { name };
+    return {
+        key: extension.id,
+        className: 'extension-row',
+        cells: [
+            createElement('div', { className: 'extension-summary' },
+                createElement('strong', { className: 'extension-name md-typescale-title-medium' }, name),
+                createElement('p', { className: 'extension-description', hidden: !description }, description),
+                createElement('code', { className: 'extension-id' }, extension.id)),
+            createElement('div', null,
+                createElement('md-filled-button', {
+                    className: 'install-extension', href: extension.installUrl, 'aria-label': t('Install {name} in ALCOMD', values),
+                }, t('Install')),
+                createElement('md-icon-button', {
+                    className: 'show-details', title: t('Extension details'), 'aria-label': t('Details for {name}', values),
+                    onClick: () => showDetails(extension),
+                }, rowIcon('info')),
+                createElement('md-icon-button', {
+                    className: 'show-menu', title: t('More actions for {name}', values), 'aria-label': t('More actions for {name}', values),
+                    'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: event => showActions(event.currentTarget, extension),
+                }, rowIcon('more'))),
+        ],
+    };
+}
 
 const search = document.querySelector('#extension-search');
-const empty = document.querySelector('#no-results');
-search.addEventListener('input', () => {
+
+function renderDirectory() {
+    if (menu.open) menu.close();
     const query = search.value.trim().toLowerCase();
-    let matches = 0;
-    for (const { row, name, id } of rows) {
-        row.hidden = !name.includes(query) && !id.includes(query);
-        if (!row.hidden) matches++;
+    const columns = [
+        { key: 'name', header: t('Name') },
+        { key: 'actions', header: createElement('span', { className: 'visually-hidden' }, t('Actions')), className: 'extension-actions', width: '13.75rem' },
+    ];
+    const rows = listing.extensions.filter(extension =>
+        [localizedText(extension, 'displayName'), extension.displayName, extension.id]
+            .some(value => value.toLowerCase().includes(query)));
+    directory.render(createElement(DesktopList, {
+        label: t('Extensions'), className: 'listing-desktop-list', sizing: 'fixed', columns,
+        emptyMessage: createElement('span', { role: 'status' }, t('No matching extensions.')),
+        rows: rows.map(extensionRow),
+    }));
+}
+
+function renderLanguage() {
+    locale = resolveLocale(listingPreferences.get('language'));
+    t = createTranslator(locale);
+    document.documentElement.lang = locale;
+    const title = localizedText(listing, 'name');
+    document.title = title;
+    setText(document, '#listing-title', title);
+    setText(document, '#listing-description', localizedText(listing, 'description'));
+    for (const element of document.querySelectorAll('[data-i18n]')) {
+        element.textContent = t(element.dataset.i18n);
     }
-    empty.hidden = matches > 0;
+    for (const element of document.querySelectorAll('[data-i18n-label]')) {
+        const label = t(element.dataset.i18nLabel);
+        element.setAttribute(element.hasAttribute('label') ? 'label' : 'aria-label', label);
+        if (element.hasAttribute('title')) element.title = label;
+    }
+    const publisherName = document.querySelector('#publisher-name');
+    const [before, after] = t('Published by {publisher}').split('{publisher}');
+    publisherName.parentElement.replaceChildren(before, publisherName, after);
+    if (details.open && openExtension) renderDetails(openExtension);
+    detailsStatus.textContent = '';
+    renderDirectory();
+}
+
+function syncPreferenceMenus() {
+    for (const control of preferenceMenus) {
+        const value = listingPreferences.get(control.dataset.preference);
+        for (const option of control.querySelectorAll('md-menu-item')) {
+            option.selected = option.dataset.value === value;
+            option.setAttribute('aria-selected', String(option.selected));
+        }
+    }
+}
+
+for (const control of preferenceMenus) {
+    const button = document.getElementById(control.getAttribute('anchor'));
+    button.addEventListener('click', () => { control.open = !control.open; });
+    control.addEventListener('opening', () => button.setAttribute('aria-expanded', 'true'));
+    control.addEventListener('closing', () => button.setAttribute('aria-expanded', 'false'));
+    control.addEventListener('close-menu', event => {
+        const { reason, itemPath } = event.detail;
+        const keyboardSelection = reason.kind === 'keydown' && (reason.key === 'Enter' || reason.key === 'Space');
+        const selected = reason.kind === 'click-selection' || keyboardSelection;
+        if (selected || (reason.kind === 'keydown' && reason.key === 'Escape')) {
+            control.addEventListener('closed', () => button.focus(), { once: true });
+        }
+        if (!selected) return;
+        const key = control.dataset.preference;
+        listingPreferences.set(key, itemPath[0].dataset.value);
+        if (key === 'language') renderLanguage();
+        syncPreferenceMenus();
+    }, { capture: true });
+}
+
+window.addEventListener('languagechange', () => {
+    if (listingPreferences.get('language') === 'system') renderLanguage();
+});
+window.addEventListener('listing-preference-change', event => {
+    if (event.detail === 'language') renderLanguage();
+    syncPreferenceMenus();
 });
 
-document.querySelector('#open-help').addEventListener('click', () => help.show());
-for (const dialog of [help, details]) {
-    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
-}
+search.addEventListener('input', renderDirectory);
+renderLanguage();
+syncPreferenceMenus();
+toolbar.hidden = false;
 
-function setupCopy(button, field, status) {
-    let reset;
-    document.querySelector(button).addEventListener('click', async () => {
-        clearTimeout(reset);
-        const feedback = document.querySelector(status);
-        try {
-            await navigator.clipboard.writeText(field.value);
-            feedback.textContent = 'URL copied.';
-        } catch {
-            field.select();
-            feedback.textContent = 'Copy the selected source URL manually.';
-        }
-        reset = setTimeout(() => { feedback.textContent = ''; }, 5000);
-    });
-}
+details.querySelector('[data-close]').addEventListener('click', () => details.close());
+details.addEventListener('closed', () => { openExtension = undefined; });
 
-setupCopy('#copy-source', source, '#copy-status');
-setupCopy('#copy-help-source', document.querySelector('#help-source'), '#help-status');
-setupCopy('#copy-details-source', detailsSource, '#details-status');
+let resetCopyStatus;
+document.querySelector('#copy-details-source').addEventListener('click', async () => {
+    clearTimeout(resetCopyStatus);
+    try {
+        await navigator.clipboard.writeText(detailsSource.value);
+        detailsStatus.textContent = t('URL copied.');
+    } catch {
+        detailsSource.select();
+        detailsStatus.textContent = t('Copy the selected source URL manually.');
+    }
+    resetCopyStatus = setTimeout(() => { detailsStatus.textContent = ''; }, 5000);
+});
