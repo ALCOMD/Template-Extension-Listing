@@ -34,13 +34,16 @@ description = "The first extension"
 id = "test.example.two"
 '''
 
-def archive(extension_id, version, api=1, publisher='Example', extra_path=None):
+def archive(extension_id, version, api=1, publisher='Example', extra_path=None, omit_requirements=None):
     manifest = (
         f'schema = 1\nid = "{extension_id}"\nname = "{extension_id}"\nversion = "{version}"\n'
         f'api = {api}\npublisher_name = "{publisher}"\nlicense = "AGPL-3.0-only"\n'
         f'[entrypoints]\ncomponent = "{COMPONENT}"\n'
-    ).encode()
-    files = {MANIFEST: manifest, COMPONENT: b'\x00asm\x0d\x00\x01\x00'}
+    )
+    for section in ('interfaces', 'permissions'):
+        if section != omit_requirements:
+            manifest += f'\n[{section}]\nrequired = []\noptional = []\n'
+    files = {MANIFEST: manifest.encode(), COMPONENT: b'\x00asm\x0d\x00\x01\x00'}
     if extra_path is not None:
         files[extra_path] = b'not an extension component'
     output = io.BytesIO()
@@ -214,6 +217,15 @@ display_name = "A web-only title"''')
         raw = archive(entry.id, '1.0.0', extra_path='metadata/extra.json')
         with self.assertRaisesRegex(ValueError, 'unexpected archive root'):
             build_source(entry, [('v1.0.0', 'https://example.invalid/archive', raw)])
+
+    def test_extension_release_requires_interfaces_and_permissions(self):
+        _, entries = load_config(self.config)
+        entry = entries[0]
+        for section in ('interfaces', 'permissions'):
+            with self.subTest(section=section):
+                raw = archive(entry.id, '1.0.0', omit_requirements=section)
+                with self.assertRaisesRegex(ValueError, f'missing required fields: {section}'):
+                    build_source(entry, [('v1.0.0', 'https://example.invalid/archive', raw)])
 
     def test_distinct_packages_cannot_share_one_download_url(self):
         listing, entries = load_config(self.config)

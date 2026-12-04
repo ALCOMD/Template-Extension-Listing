@@ -28,7 +28,7 @@ EXAMPLES = [
         'id': 'com.vrclearn.alcomd-listing-demo.project-notes',
         'name': 'Example Project Notes',
         'description': 'A sample project extension with two releases for trying version selection.',
-        'versions': ['0.3.0', '0.4.0'],
+        'versions': ['0.5.0', '0.6.0'],
         'translations': {
             'zh-CN': {'display_name': '项目笔记示例', 'description': '这个项目扩展有两个发行版本，可用于体验版本选择。'},
             'ja-JP': {'display_name': 'プロジェクトノートのサンプル', 'description': '2 つのリリースがあり、バージョン選択を試せるプロジェクト拡張機能です。'},
@@ -38,7 +38,7 @@ EXAMPLES = [
         'id': 'com.vrclearn.alcomd-listing-demo.workspace-tools',
         'name': 'Example Workspace Tools',
         'description': 'A sample workspace extension for trying installation from a different source.',
-        'versions': ['0.2.0'],
+        'versions': ['0.3.0'],
         'translations': {
             'zh-CN': {'display_name': '工作区工具示例', 'description': '这个工作区扩展可用于体验从另一个来源安装扩展。'},
             'ja-JP': {'display_name': 'ワークスペースツールのサンプル', 'description': '別の提供元からのインストールを試せるワークスペース拡張機能です。'},
@@ -65,6 +65,14 @@ license = "AGPL-3.0-only"
 
 [entrypoints]
 component = "component/extension.wasm"
+
+[interfaces]
+required = []
+optional = []
+
+[permissions]
+required = []
+optional = []
 '''
     files = {
         'alcomd-extension.toml': manifest.encode(),

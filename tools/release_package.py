@@ -24,8 +24,11 @@ VERSION = re.compile(
     r'(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?'
 )
 FILE_LIMITS = {MANIFEST: 65536}
-REQUIRED_MANIFEST = {'schema', 'id', 'name', 'version', 'api', 'publisher_name', 'license', 'entrypoints'}
-OPTIONAL_MANIFEST = {'resources', 'installation_terms', 'local_ipc_targets', 'cli', 'mcp', 'ui', 'interfaces', 'permissions'}
+REQUIRED_MANIFEST = {
+    'schema', 'id', 'name', 'version', 'api', 'publisher_name', 'license',
+    'entrypoints', 'interfaces', 'permissions',
+}
+OPTIONAL_MANIFEST = {'resources', 'installation_terms', 'local_ipc_targets', 'cli', 'mcp', 'ui'}
 
 
 @dataclass(frozen=True)
@@ -148,10 +151,19 @@ def verify(raw):
     if not 0 < len(raw) <= MAX_ARCHIVE_BYTES:
         raise ValueError('archive is empty or exceeds 64 MiB')
     manifest = read_zip(raw)
-    if REQUIRED_MANIFEST - manifest.keys() or manifest.keys() - (REQUIRED_MANIFEST | OPTIONAL_MANIFEST):
+    missing = REQUIRED_MANIFEST - manifest.keys()
+    if missing:
+        raise ValueError(f'extension manifest is missing required fields: {", ".join(sorted(missing))}')
+    if manifest.keys() - (REQUIRED_MANIFEST | OPTIONAL_MANIFEST):
         raise ValueError('invalid extension manifest fields')
     if manifest['entrypoints'] != {'component': COMPONENT}:
         raise ValueError('invalid extension component entrypoint')
+    for section in ('interfaces', 'permissions'):
+        declarations = manifest[section]
+        if (not isinstance(declarations, dict) or declarations.keys() != {'required', 'optional'}
+                or any(not isinstance(items, list) or any(not isinstance(item, str) for item in items)
+                       for items in declarations.values())):
+            raise ValueError(f'invalid extension manifest {section} declarations')
     extension_id = validate_id(manifest.get('id'))
     version = manifest.get('version')
     semver_order(version)
