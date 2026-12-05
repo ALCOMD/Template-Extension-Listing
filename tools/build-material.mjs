@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { materialThemeStyles } from './material-theme.mjs';
 
 const [directory] = process.argv.slice(2);
 if (process.argv.length !== 3 || !directory) {
@@ -10,6 +11,7 @@ if (process.argv.length !== 3 || !directory) {
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const output = resolve(directory);
+const themeStyles = await materialThemeStyles(root, output);
 const result = await build({
     absWorkingDir: root,
     entryPoints: ['vendor/alcomd/bundle.ts'],
@@ -65,6 +67,7 @@ for (const path of [...packageDirectories].sort()) {
 }
 
 await mkdir(output, { recursive: true });
+await writeFile(join(output, 'material-theme.css'), themeStyles);
 await writeFile(join(output, 'material-licenses.txt'), notices.join('\n\n'));
 for (const file of result.outputFiles) {
     const name = file.path.endsWith('.css') ? 'desktop-list.css' : 'material.js';

@@ -40,6 +40,7 @@ class Listing:
     info_link: dict[str, str] | None
     banner: Path | None
     translations: dict[str, dict[str, str]]
+    theme: dict[str, object] | None
 
 
 @dataclass(frozen=True)
@@ -163,7 +164,7 @@ def load_config(path):
     data = strict_json(read_bounded(path, 256 * 1024).decode('utf-8'))
     fields(data, 'source.json',
            {'name', 'description', 'author', 'siteUrl', 'extensions'},
-           {'bannerUrl', 'infoLink', 'translations'})
+           {'bannerUrl', 'infoLink', 'theme', 'translations'})
     author = data['author']
     fields(author, 'author', {'name'}, {'url'})
     if 'url' in author:
@@ -176,13 +177,16 @@ def load_config(path):
         fields(info_link, 'infoLink', {'url', 'text'}, set())
         web_url(info_link['url'], {'http', 'https'}, allow_fragment=True)
         text(info_link['text'], 'infoLink.text', 120)
+    theme = data.get('theme')
+    if 'theme' in data:
+        fields(theme, 'theme', set(), {'color', 'variant'})
     banner = banner_file(path.parent, data['bannerUrl']) if 'bannerUrl' in data else None
     settings = Listing(
         text(data['name'], 'name', 120),
         text(data['description'], 'description', 2048, optional=True),
         text(author['name'], 'author.name', 120),
         author.get('url'), data['siteUrl'], info_link, banner,
-        read_translations(data.get('translations', {}), 'listing', 'name'),
+        read_translations(data.get('translations', {}), 'listing', 'name'), theme,
     )
     extensions = data['extensions']
     if not isinstance(extensions, list) or not 1 <= len(extensions) <= MAX_EXTENSIONS:
@@ -303,6 +307,8 @@ def make_directory(listing, entries, assets_for):
     }
     if listing.translations:
         directory['translations'] = listing.translations
+    if listing.theme is not None:
+        directory['theme'] = listing.theme
     return directory, sources
 
 

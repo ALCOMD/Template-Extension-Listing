@@ -13,6 +13,21 @@ Publish a Material 3 directory for one or more ALCOMD extensions. Each row repre
 
 The build validates extension archives, checks extension IDs and release versions, and writes one ALCOMD v1 source document per extension with each release archive's SHA-256. The published site contains the Material Web bundle and its license notices. It loads its UI and data from the same host.
 
+## Customize the colors
+
+Set optional `theme.color` to a six-digit hex color and `theme.variant` to an ALCOMD scheme. The build generates both light and dark Material 3 colors from the same seed. With no customization, the site uses the desktop defaults of `#6CB6FF` and `vibrant`.
+
+```json
+{
+    "theme": {
+        "color": "#5F8A62",
+        "variant": "tonal-spot"
+    }
+}
+```
+
+The variants are `vibrant`, `tonal-spot`, `fidelity`, `monochrome`, `neutral`, `expressive`, `content`, `rainbow`, and `fruit-salad`. Put these fields in `source.json` before building the site.
+
 ## Publish an extension
 
 The included starter is a no-op extension with a working WebAssembly lifecycle component. Its manifest is `starter/package.json`. The repository's root `package.json` configures the listing's Node.js build.

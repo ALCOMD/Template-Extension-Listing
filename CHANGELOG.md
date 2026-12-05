@@ -8,6 +8,7 @@ It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Se
 ### Added
 
 - Build, check, and preview the starter extension or your own release assets through GitHub Actions. A matching stable version tag publishes the verified assets and refreshes the installation directory.
+- Customize Material 3 light and dark colors with an optional `theme.color` and `theme.variant`.
 
 ### Changed
 

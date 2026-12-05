@@ -5,6 +5,10 @@
         "name": "Example Studio"
     },
     "siteUrl": "https://example.invalid/extensions/",
+    "theme": {
+        "color": "#6CB6FF",
+        "variant": "vibrant"
+    },
     "extensions": [
         {
             "id": "dev.example.extension",

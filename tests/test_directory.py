@@ -328,6 +328,22 @@ class DirectoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     load_config(self.config)
 
+    def test_theme_is_carried_to_the_web_build_only(self):
+        def package(entry):
+            return [('v1.0.0', f'https://example.invalid/{entry.id}.alcomdextension', archive(entry.id, '1.0.0'))]
+
+        listing, entries = load_config(self.config)
+        default_page, default_sources = make_directory(listing, entries, package)
+        self.assertNotIn('theme', default_page)
+
+        theme = {'color': '#5F8A62', 'variant': 'tonal-spot'}
+        self.settings['theme'] = theme
+        self.write_config()
+        listing, entries = load_config(self.config)
+        page, sources = make_directory(listing, entries, package)
+        self.assertEqual(page['theme'], theme)
+        self.assertEqual(sources, default_sources)
+
     def test_configuration_requires_strict_json(self):
         cases = (
             ('{"author": {"name": "One", "name": "Two"}}', 'duplicate JSON member'),
