@@ -13,8 +13,8 @@ DEMO = Path(__file__).resolve().parent
 SITE_URL = 'https://alcomd.github.io/Template-Extension-Listing/'
 REPOSITORY_URL = 'https://github.com/ALCOMD/Template-Extension-Listing'
 COMPONENT_SHA256 = '1c8139618472c6b838c8107872582e7464893db4cf371524c2283dc299c2b726'
-DEMO_VERSION = '1.0.0'
-LISTING_TRANSLATIONS = {
+DEMO_VERSION = '1.1.0'
+LISTING_LOCALIZATIONS = {
     'zh-CN': {
         'name': 'ALCOMD 扩展目录示例',
         'description': '这是一个 ALCOMD 扩展发布目录示例。',
@@ -27,30 +27,26 @@ LISTING_TRANSLATIONS = {
 EXAMPLES = [
     {
         'id': 'com.vrclearn.alcomd.template-extension-listing.project',
-        'name': 'Project Extension Sample',
+        'displayName': 'Project Extension Sample',
         'description': 'Open ALCOMD from the catalog to review and install this sample extension.',
-        'translations': {
+        'localizations': {
             'zh-CN': {
-                'displayName': '项目扩展示例',
                 'description': '从目录打开 ALCOMD，查看并安装这个示例扩展。',
             },
             'ja-JP': {
-                'displayName': 'プロジェクト拡張機能のサンプル',
                 'description': 'カタログから ALCOMD を開き、このサンプルの内容を確認してインストールできます。',
             },
         },
     },
     {
         'id': 'com.vrclearn.alcomd.template-extension-listing.workspace',
-        'name': 'Workspace Extension Sample',
+        'displayName': 'Workspace Extension Sample',
         'description': 'Copy the extension source URL and add this sample manually in ALCOMD.',
-        'translations': {
+        'localizations': {
             'zh-CN': {
-                'displayName': '工作区扩展示例',
                 'description': '复制扩展源地址，在 ALCOMD 中手动添加这个示例扩展。',
             },
             'ja-JP': {
-                'displayName': 'ワークスペース拡張機能のサンプル',
                 'description': '拡張機能ソースの URL をコピーして、このサンプルを ALCOMD に手動で追加できます。',
             },
         },
@@ -86,15 +82,8 @@ def listing_source():
         'siteUrl': SITE_URL,
         'infoLink': {'url': REPOSITORY_URL, 'text': 'View on GitHub'},
         'bannerUrl': 'banner.png',
-        'translations': LISTING_TRANSLATIONS,
-        'extensions': [
-            {
-                'id': example['id'],
-                'description': example['description'],
-                'translations': example['translations'],
-            }
-            for example in EXAMPLES
-        ],
+        'localizations': LISTING_LOCALIZATIONS,
+        'extensions': [{'id': example['id']} for example in EXAMPLES],
     }
 
 
@@ -108,7 +97,12 @@ def write_fixture(output, component):
         manifest = (json.dumps({
             'schema': 1,
             'id': example['id'],
-            'name': example['name'],
+            'displayName': example['displayName'],
+            'description': example['description'],
+            'localizations': {
+                locale: {'displayName': example['displayName'], **fields}
+                for locale, fields in example['localizations'].items()
+            },
             'version': DEMO_VERSION,
             'api': 1,
             'publisher_name': 'VRCLearn',

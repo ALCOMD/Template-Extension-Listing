@@ -15,9 +15,9 @@ import tempfile
 from urllib.parse import quote, urlencode, urlsplit
 import zipfile
 
-from github_releases import github_assets
+from github_releases import explicit_assets, github_assets
 from release_package import (
-    MAX_ARCHIVE_BYTES, path_name, semver_order, strict_json, validate_id, verify,
+    MAX_ARCHIVE_BYTES, path_name, read_localizations, semver_order, strict_json, validate_id, verify,
 )
 
 
@@ -26,7 +26,6 @@ MAX_EXTENSIONS = 32
 MAX_VERSIONS = 256
 MAX_INDEX_BYTES = 1024**2
 MAX_BANNER_BYTES = 8 * 1024**2
-SUPPORTED_LOCALES = {'en-US', 'zh-CN', 'ja-JP'}
 REPOSITORY = re.compile(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+')
 
 
@@ -39,17 +38,15 @@ class Listing:
     site_url: str
     info_link: dict[str, str] | None
     banner: Path | None
-    translations: dict[str, dict[str, str]]
+    localizations: dict[str, dict[str, str]]
     theme: dict[str, object] | None
 
 
 @dataclass(frozen=True)
 class Entry:
     id: str
-    display_name: str | None
-    description: str
     release_repository: str | None
-    translations: dict[str, dict[str, str]]
+    releases: tuple[str, ...]
 
     @property
     def source_path(self):
@@ -108,35 +105,6 @@ def text(value, name, limit, optional=False):
     return value
 
 
-def extension_description(value, name):
-    description = text(value, name, 2048, optional=True)
-    if len(description.encode()) > 2048:
-        raise ValueError(f'{name} must contain at most 2048 UTF-8 bytes')
-    return description
-
-
-def read_translations(value, section, name_field):
-    section += '.translations'
-    fields(value, section, set(), SUPPORTED_LOCALES)
-    translations = {}
-    for locale, translation in value.items():
-        label = f'{section}.{locale}'
-        fields(translation, label, set(), {name_field, 'description'})
-        localized = {}
-        if name_field in translation:
-            localized[name_field] = text(translation[name_field], f'{label}.{name_field}', 120)
-        if 'description' in translation:
-            description_label = f'{label}.description'
-            localized['description'] = (
-                extension_description(translation['description'], description_label)
-                if name_field == 'displayName'
-                else text(translation['description'], description_label, 2048, optional=True)
-            )
-        if localized:
-            translations[locale] = localized
-    return translations
-
-
 def banner_file(directory, banner):
     relative = Path(text(banner, 'bannerUrl', 512))
     resolved_directory = directory.resolve()
@@ -164,7 +132,7 @@ def load_config(path):
     data = strict_json(read_bounded(path, 256 * 1024).decode('utf-8'))
     fields(data, 'source.json',
            {'name', 'description', 'author', 'siteUrl', 'extensions'},
-           {'bannerUrl', 'infoLink', 'theme', 'translations'})
+           {'bannerUrl', 'infoLink', 'theme', 'localizations'})
     author = data['author']
     fields(author, 'author', {'name'}, {'url'})
     if 'url' in author:
@@ -186,7 +154,7 @@ def load_config(path):
         text(data['description'], 'description', 2048, optional=True),
         text(author['name'], 'author.name', 120),
         author.get('url'), data['siteUrl'], info_link, banner,
-        read_translations(data.get('translations', {}), 'listing', 'name'), theme,
+        read_localizations(data.get('localizations', {}), 'source.json.localizations', 'name'), theme,
     )
     extensions = data['extensions']
     if not isinstance(extensions, list) or not 1 <= len(extensions) <= MAX_EXTENSIONS:
@@ -194,21 +162,22 @@ def load_config(path):
     entries = []
     ids = set()
     for entry in extensions:
-        fields(entry, 'extension', {'id'}, {'displayName', 'description', 'releaseRepository', 'translations'})
+        fields(entry, 'extension', {'id'}, {'releaseRepository', 'releases'})
         extension_id = validate_id(entry['id'])
         if extension_id in ids:
             raise ValueError(f'duplicate configured extension ID {extension_id}')
         ids.add(extension_id)
-        description = extension_description(entry.get('description', ''), 'extension description')
-        if 'displayName' in entry:
-            text(entry['displayName'], 'extension displayName', 120)
         if 'releaseRepository' in entry:
             validate_repository(entry['releaseRepository'])
-        entries.append(Entry(
-            extension_id, entry.get('displayName'),
-            description, entry.get('releaseRepository'),
-            read_translations(entry.get('translations', {}), 'extension', 'displayName'),
-        ))
+        releases = entry.get('releases', [])
+        if 'releases' in entry:
+            if ('releaseRepository' in entry or not isinstance(releases, list) or not 1 <= len(releases) <= MAX_VERSIONS):
+                raise ValueError(f'{extension_id}: set releases to 1–{MAX_VERSIONS} URLs or use releaseRepository')
+            for url in releases:
+                https_url(url)
+            if len(set(releases)) != len(releases):
+                raise ValueError(f'{extension_id} has duplicate release URLs')
+        entries.append(Entry(extension_id, entry.get('releaseRepository'), tuple(releases)))
     return settings, entries
 
 
@@ -238,6 +207,15 @@ def local_assets(records):
         yield tag, url, read_bounded(archive, MAX_ARCHIVE_BYTES)
 
 
+def display_metadata(package):
+    data = {'displayName': package.display_name}
+    if package.description is not None:
+        data['description'] = package.description
+    if package.localizations:
+        data['localizations'] = package.localizations
+    return data
+
+
 def build_source(entry, assets):
     versions = {}
     urls = set()
@@ -245,7 +223,7 @@ def build_source(entry, assets):
         try:
             https_url(url)
             package = verify(raw)
-            if package.extension_id != entry.id or package.version != tag.removeprefix('v'):
+            if package.extension_id != entry.id or (tag is not None and package.version != tag.removeprefix('v')):
                 raise ValueError('extension ID or version does not match the configured entry and tag')
             if package.version in versions or url in urls:
                 raise ValueError('duplicate release version or download URL')
@@ -260,14 +238,14 @@ def build_source(entry, assets):
     stable = next((candidate for candidate in supported if semver_order(candidate[0].version)[3]), None)
     featured, download_url = stable or (supported or ordered)[0]
     item = {
-        'displayName': entry.display_name or featured.display_name,
         'versions': {
-            package.version: {'apiMajor': package.api, 'url': url, 'zipSHA256': package.archive_sha256}
+            package.version: {
+                'apiMajor': package.api, 'url': url, 'zipSHA256': package.archive_sha256,
+                **display_metadata(package),
+            }
             for package, url in ordered
         },
     }
-    if entry.description:
-        item['description'] = entry.description
     return {'format': 'alcomd-extension-source-v1', 'packages': {entry.id: item}}, featured, download_url
 
 
@@ -285,16 +263,14 @@ def make_directory(listing, entries, assets_for):
         source_url = listing.site_url + entry.source_path
         record = {
             'id': entry.id,
-            'displayName': index['packages'][entry.id]['displayName'],
-            'description': entry.description,
+            **display_metadata(featured),
             'version': featured.version,
             'publisher': featured.publisher,
+            'license': featured.license,
             'sourceUrl': source_url,
             'installUrl': 'alcomd://extensions/add?' + urlencode({'url': source_url}, quote_via=quote),
             'downloadUrl': download_url,
         }
-        if entry.translations:
-            record['translations'] = entry.translations
         records.append(record)
     directory = {
         'name': listing.name,
@@ -305,8 +281,8 @@ def make_directory(listing, entries, assets_for):
         'banner': f'assets/banner{listing.banner.suffix.lower()}' if listing.banner else None,
         'extensions': records,
     }
-    if listing.translations:
-        directory['translations'] = listing.translations
+    if listing.localizations:
+        directory['localizations'] = listing.localizations
     if listing.theme is not None:
         directory['theme'] = listing.theme
     return directory, sources
@@ -382,11 +358,16 @@ def main():
             def assets_for(entry):
                 return local_assets(by_id[entry.id])
         else:
-            repositories = {entry.id: validate_repository(entry.release_repository or args.github_repository) for entry in entries}
-            if len({repo.lower() for repo in repositories.values()}) != len(entries):
+            repositories = {
+                entry.id: validate_repository(entry.release_repository or args.github_repository)
+                for entry in entries if not entry.releases
+            }
+            if len({repo.lower() for repo in repositories.values()}) != len(repositories):
                 raise ValueError('each extension needs its own GitHub releases repository')
 
             def assets_for(entry):
+                if entry.releases:
+                    return explicit_assets(entry.releases)
                 return github_assets(repositories[entry.id], MAX_VERSIONS, os.environ.get('GITHUB_TOKEN'))
         data, sources = make_directory(listing, entries, assets_for)
         write_output(args.output, listing, data, sources)

@@ -32,6 +32,18 @@ def fetch(opener, url, limit, headers=None):
     return body
 
 
+def explicit_assets(urls):
+    direct = build_opener(NoRedirect())
+    github = build_opener(GitHubAssetRedirect())
+    for url in urls:
+        target = urlsplit(url)
+        path = target.path.split('/')
+        if target.netloc == 'github.com' and len(path) == 7 and path[3:5] == ['releases', 'download']:
+            yield unquote(path[5], errors='strict'), url, fetch(github, url, MAX_ARCHIVE_BYTES)
+        else:
+            yield None, url, fetch(direct, url, MAX_ARCHIVE_BYTES)
+
+
 def github_assets(repository, max_versions, token=None):
     api = build_opener(NoRedirect())
     download = build_opener(GitHubAssetRedirect())

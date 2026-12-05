@@ -7,11 +7,11 @@ Publish a Material 3 directory for one or more ALCOMD extensions. Each row repre
 ## Set up a listing
 
 1. Use **Use this template** to create a repository, then edit `source.json`. Set the listing name, description, `author.name`, and the public HTTPS site root in `siteUrl`. You can set `author.url` and add a relative `bannerUrl` for a 5:1 PNG, JPEG, or WebP file. Set `infoLink.url` and `infoLink.text` for an optional toolbar link. GitHub addresses use the GitHub icon. Other addresses use the Material website icon. The text becomes the tooltip and accessible name.
-2. Add an entry in `extensions` for each extension ID. Each row installs from its own source URL, which the details dialog also shows for manual installation. Use one release repository per extension and set `releaseRepository` for each extension hosted elsewhere.
+2. Add an entry in `extensions` for each extension ID. Each row installs from its own source URL, which the details dialog also shows for manual installation. Use `releaseRepository` to discover GitHub Releases from another repository, or list exact archive URLs in `releases` to select particular published versions. Use direct HTTPS URLs for archives outside GitHub Releases.
 3. To publish to GitHub Pages, select **GitHub Actions** as the publishing source and set the repository variable `ALCOMD_PUBLISH_PAGES` to `true`. For another HTTPS host, use the generated site artifact.
 4. Publish an extension with the workflow below, or run **Build extension listing** from the default branch to refresh an existing listing. The workflow also refreshes after ordinary GitHub Release changes in this repository. If an extension is published in another repository, run the listing workflow manually.
 
-The build validates extension archives, checks extension IDs and release versions, and writes one ALCOMD v1 source document per extension with each release archive's SHA-256. The published site contains the Material Web bundle and its license notices. It loads its UI and data from the same host.
+The build validates extension archives, checks extension IDs and release versions, and writes one ALCOMD v1 source document per extension. Each version records its archive's SHA-256 and the display metadata from its own `package.json`. The published site contains the Material Web bundle and its license notices. It loads its UI and data from the same host.
 
 ## Customize the colors
 
@@ -63,9 +63,13 @@ The directory uses ALCOMD Desktop’s `DesktopList` with its matching table styl
 
 The **Color mode** and **Language** buttons above the listing offer the desktop app’s System, Light, and Dark modes and its English, Simplified Chinese, and Japanese interface languages. System mode follows the browser’s preferences. Selections are saved for this listing in the browser. When configured, the adjacent icon button opens the URL in `infoLink`.
 
-### Localize the listing content
+### Localize listing and extension text
 
-Publishers can translate the directory title and description, and the display name and description of each extension. Use `en-US`, `zh-CN`, or `ja-JP` as the locale key. The page uses the base value for each field without a translation. These translations apply only to the web directory. The extension source documents served to ALCOMD always use the base values.
+Use `localizations` in `source.json` to choose what each interface locale displays for the listing title and description. Extension authors use the same field in the archive's root `package.json` for each version's `displayName` and optional `description`. Values can include the original wording in any locale.
+
+Each key must be a complete BCP 47 language tag with a region, such as `en-US`, `zh-CN`, `ja-JP`, or `zh-Hant-TW`. Each field first uses the complete matching tag, ignoring case. It then tries tags that differ only in region, ordered by their full ASCII lowercase spelling, and finally uses the original value. Each lookup uses the first entry that supplies the field.
+
+Relevant `source.json` fields for a translated listing:
 
 ```json
 {
@@ -79,24 +83,31 @@ Publishers can translate the directory title and description, and the display na
         "url": "https://github.com/example/extensions",
         "text": "View on GitHub"
     },
-    "translations": {
+    "localizations": {
         "zh-CN": {
             "name": "示例扩展目录",
             "description": "查看并安装示例扩展。"
         }
     },
     "extensions": [
-        {
-            "id": "example.tools.notes",
-            "description": "Add notes to a project.",
-            "translations": {
-                "zh-CN": {
-                    "displayName": "项目笔记",
-                    "description": "为项目添加笔记。"
-                }
-            }
-        }
+        { "id": "example.tools.notes" }
     ]
+}
+```
+
+Relevant `package.json` fields for an extension with its original name and a localized description:
+
+```json
+{
+    "id": "example.tools.notes",
+    "displayName": "Project Notes",
+    "description": "Add notes to a project.",
+    "localizations": {
+        "zh-CN": {
+            "displayName": "Project Notes",
+            "description": "为项目添加笔记。"
+        }
+    }
 }
 ```
 
@@ -110,4 +121,4 @@ python -B tools/build_listing.py --config dist/demo-inputs/source.json --catalog
 node tools/build-material.mjs dist/demo-site
 ```
 
-The example's `v1.0.0` Release contains the two generated extension archives, their separately downloadable `package.json` manifests, and a single `SHA256SUMS.txt`. Copy `dist/demo-inputs/public/` into `dist/demo-site/` to reproduce the full site. The template repository publishes this example from its `demo` branch. Its starter extension is available for workflow previews.
+The `v1.1.0` example build produces two extension archives, their separately downloadable `package.json` manifests, and a single `SHA256SUMS.txt`. Copy `dist/demo-inputs/public/` into `dist/demo-site/` to reproduce the full site. The template repository publishes this example from its `demo` branch. Its starter extension is available for workflow previews.

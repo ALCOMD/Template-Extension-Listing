@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from demos.build import load_component, write_archive
 from tools.publish_release import CHECKSUMS, sha256, version_for
-from tools.release_package import FILE_LIMITS, MANIFEST, MAX_FILE_BYTES, semver_order, strict_json, validate_id
+from tools.release_package import FILE_LIMITS, MANIFEST, MAX_FILE_BYTES, semver_order, strict_json, validate_id, verify
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +41,7 @@ def build_release(tag, output, manifest_path, component_path):
         release.mkdir()
         archive = release / f'{stem}.alcomdextension'
         write_archive(archive, manifest, component)
+        verify(archive.read_bytes())
         manifest_asset = release / f'{stem}.package.json'
         manifest_asset.write_bytes(manifest)
         checksums = ''.join(

@@ -22,12 +22,22 @@ VERSION = re.compile(
     r'(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?'
     r'(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?'
 )
+LANGUAGE_TAG = re.compile(
+    r'(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})'
+    r'(?:-[a-z]{4})?-(?:[a-z]{2}|[0-9]{3})'
+    r'(?P<variants>(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*)'
+    r'(?P<extensions>(?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*)'
+    r'(?:-x(?:-[a-z0-9]{1,8})+)?',
+    re.ASCII | re.IGNORECASE,
+)
 FILE_LIMITS = {MANIFEST: 65536}
 REQUIRED_MANIFEST = {
-    'schema', 'id', 'name', 'version', 'api', 'publisher_name', 'license',
+    'schema', 'id', 'displayName', 'version', 'api', 'publisher_name', 'license',
     'entrypoints', 'interfaces', 'permissions',
 }
-OPTIONAL_MANIFEST = {'resources', 'installation_terms', 'local_ipc_targets', 'cli', 'mcp', 'ui'}
+OPTIONAL_MANIFEST = {
+    'description', 'localizations', 'resources', 'installation_terms', 'local_ipc_targets', 'cli', 'mcp', 'ui',
+}
 
 
 @dataclass(frozen=True)
@@ -35,9 +45,12 @@ class Package:
     extension_id: str
     display_name: str
     publisher: str
+    license: str
     version: str
     api: int
     archive_sha256: str
+    description: str | None
+    localizations: dict[str, dict[str, str]]
 
 
 def strict_json(raw):
@@ -59,6 +72,48 @@ def validate_id(value):
     if not isinstance(value, str) or len(value) > 255 or not ID.fullmatch(value):
         raise ValueError('invalid extension ID')
     return value
+
+
+def display_name(value, label):
+    if (not isinstance(value, str) or not value.strip() or len(value) > 120
+            or any(unicodedata.category(char) == 'Cc' for char in value)):
+        raise ValueError(f'{label} must contain 1 to 120 characters and no control characters')
+    return value
+
+
+def description_text(value, label):
+    if not isinstance(value, str) or not value.strip() or len(value.encode()) > 2048 or '\0' in value:
+        raise ValueError(f'{label} must be nonblank, contain at most 2048 UTF-8 bytes, and contain no NUL')
+    return value
+
+
+def valid_language_tag(tag):
+    match = LANGUAGE_TAG.fullmatch(tag)
+    if not match:
+        return False
+    variants = match['variants'].lower().split('-')[1:]
+    extensions = re.findall(r'-(\w)(?=-)', match['extensions'].lower(), re.ASCII)
+    return len(variants) == len(set(variants)) and len(extensions) == len(set(extensions))
+
+
+def read_localizations(data, path, name_field):
+    if not isinstance(data, dict):
+        raise ValueError(f'{path} must be a JSON object')
+    seen = set()
+    for locale, fields in data.items():
+        label = f'{path}.{locale}'
+        if not valid_language_tag(locale):
+            raise ValueError(f'{label} must have a valid language tag containing a region')
+        if locale.lower() in seen:
+            raise ValueError(f'{label} is a duplicate locale')
+        seen.add(locale.lower())
+        if not isinstance(fields, dict) or not fields or fields.keys() - {name_field, 'description'}:
+            raise ValueError(f'{label} must provide {name_field} or description')
+        if name_field in fields:
+            display_name(fields[name_field], f'{label}.{name_field}')
+        if 'description' in fields:
+            description_text(fields['description'], f'{label}.description')
+    return data
 
 
 def semver_order(version):
@@ -170,12 +225,15 @@ def verify(raw):
     version = manifest.get('version')
     semver_order(version)
     api = manifest.get('api')
-    name = manifest.get('name')
+    name = display_name(manifest['displayName'], 'package.json.displayName')
+    description = description_text(manifest['description'], 'package.json.description') if 'description' in manifest else None
+    localizations = read_localizations(manifest.get('localizations', {}), 'package.json.localizations', 'displayName')
     publisher = manifest.get('publisher_name')
+    license_name = manifest['license']
     if type(manifest.get('schema')) is not int or manifest['schema'] != 1 or type(api) is not int or not 1 <= api <= 2**32 - 1:
         raise ValueError('invalid extension manifest schema or API major')
-    if not isinstance(name, str) or not name.strip() or len(name) > 120:
-        raise ValueError('invalid extension display name')
     if not isinstance(publisher, str) or not publisher.strip() or len(publisher) > 120:
         raise ValueError('invalid publisher display name')
-    return Package(extension_id, name, publisher, version, api, hashlib.sha256(raw).hexdigest())
+    if not isinstance(license_name, str) or not license_name.strip():
+        raise ValueError('invalid extension license')
+    return Package(extension_id, name, publisher, license_name, version, api, hashlib.sha256(raw).hexdigest(), description, localizations)

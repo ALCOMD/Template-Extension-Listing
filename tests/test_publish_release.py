@@ -29,7 +29,7 @@ class PublishReleaseTests(unittest.TestCase):
         self.directory = Path(temporary.name)
         self.manifest = self.directory / "extension-1.2.3.package.json"
         self.archive = self.directory / "extension-1.2.3.alcomdextension"
-        self.manifest.write_bytes(b'{"id":"dev.example.extension","name":"Demo","version":"1.2.3"}\n')
+        self.manifest.write_bytes(b'{"id":"dev.example.extension","displayName":"Demo","version":"1.2.3"}\n')
         with ZipFile(self.archive, "w") as archive:
             archive.writestr("package.json", self.manifest.read_bytes())
             archive.writestr("component/extension.wasm", b"\x00asm\x0d\x00\x01\x00")

@@ -1,7 +1,18 @@
 {
     "schema": 1,
     "id": "dev.example.extension",
-    "name": "Example Extension",
+    "displayName": "Example Extension",
+    "description": "A starter extension for ALCOMD.",
+    "localizations": {
+        "zh-CN": {
+            "displayName": "Example Extension",
+            "description": "适用于 ALCOMD 的入门扩展。"
+        },
+        "ja-JP": {
+            "displayName": "Example Extension",
+            "description": "ALCOMD 用のスターター拡張機能です。"
+        }
+    },
     "version": "0.1.0",
     "api": 1,
     "publisher_name": "Example Studio",

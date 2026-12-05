@@ -16,7 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from build_listing import build_source, catalog_assets, load_config, local_assets, make_directory, render_page, write_output
-from github_releases import github_assets
+from github_releases import explicit_assets, github_assets
 from release_package import COMPONENT, MANIFEST
 
 
@@ -26,23 +26,24 @@ SETTINGS = {
     'author': {'name': 'Example Publisher', 'url': 'https://example.invalid/'},
     'siteUrl': 'https://example.invalid/listing/',
     'extensions': [
-        {'id': 'test.example.one', 'description': 'The first extension'},
+        {'id': 'test.example.one'},
         {'id': 'test.example.two'},
     ],
 }
 
 
 def archive(extension_id, version, api=1, publisher='Example', extra_path=None, omit_requirements=None,
-            manifest_path=MANIFEST, manifest_bytes=None):
+            manifest_path=MANIFEST, manifest_bytes=None, display=None):
     manifest = {
         'schema': 1,
         'id': extension_id,
-        'name': extension_id,
+        'displayName': extension_id,
         'version': version,
         'api': api,
         'publisher_name': publisher,
         'license': 'AGPL-3.0-only',
         'entrypoints': {'component': COMPONENT},
+        **(display or {}),
     }
     for section in ('interfaces', 'permissions'):
         if section != omit_requirements:
@@ -101,10 +102,11 @@ class DirectoryTests(unittest.TestCase):
             self.assertEqual(index['format'], 'alcomd-extension-source-v1')
             self.assertEqual(set(index['packages']), {entry.id})
             package = index['packages'][entry.id]
-            self.assertEqual(set(package), {'displayName', 'versions'} | ({'description'} if entry.description else set()))
+            self.assertEqual(set(package), {'versions'})
             for version, metadata in package['versions'].items():
                 blob = (self.root / f'{entry.id}-{version}.alcomdextension').read_bytes()
                 self.assertEqual(metadata['zipSHA256'], hashlib.sha256(blob).hexdigest())
+                self.assertEqual(metadata['displayName'], entry.id)
             self.assertEqual(row['sourceUrl'], listing.site_url + entry.source_path)
             self.assertEqual(parse_qs(urlsplit(row['installUrl']).query), {'url': [row['sourceUrl']]})
         self.assertEqual(list(sources[entries[0].source_path]['packages'][entries[0].id]['versions']), ['3.0.0', '2.0.0-beta.2', '1.0.0'])
@@ -128,61 +130,55 @@ class DirectoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'already exists'):
             write_output(view, listing, page_data, sources, site)
 
-    def test_translations_only_affect_web_content(self):
-        listing, entries = load_config(self.config)
-        assets = {
-            entry.id: [('v1.0.0', 'https://example.invalid/' + entry.id, archive(entry.id, '1.0.0'))]
-            for entry in entries
-        }
-        data, sources = make_directory(listing, entries, lambda entry: assets[entry.id])
-        self.settings['translations'] = {
+    def test_localizations_follow_the_selected_archive_version(self):
+        self.settings['localizations'] = {
             'zh-CN': {'name': '示例目录'},
             'ja-JP': {'description': '拡張機能を探す'},
         }
-        self.settings['extensions'][0]['translations'] = {
-            'zh-CN': {'displayName': '示例扩展', 'description': ''},
-            'en-US': {'displayName': 'A web-only title'},
+        display = {
+            'description': 'The first extension',
+            'localizations': {
+                'zh-CN': {'displayName': 'Example Name', 'description': '示例扩展'},
+                'en-GB': {'displayName': 'Example Name preview'},
+            },
         }
         self.write_config()
-        translated_listing, translated_entries = load_config(self.config)
-        localized, localized_sources = make_directory(translated_listing, translated_entries, lambda entry: assets[entry.id])
-
-        self.assertEqual(localized['translations'], {'zh-CN': {'name': '示例目录'}, 'ja-JP': {'description': '拡張機能を探す'}})
+        listing, entries = load_config(self.config)
+        assets = {
+            entry.id: [('v1.0.0', 'https://example.invalid/' + entry.id, archive(
+                entry.id, '1.0.0', display=display if entry == entries[0] else None,
+            ))]
+            for entry in entries
+        }
+        assets[entries[0].id].append(('v2.0.0-beta', 'https://example.invalid/pre', archive(
+            entries[0].id, '2.0.0-beta', display={'description': 'Prerelease description'},
+        )))
+        localized, sources = make_directory(listing, entries, lambda entry: assets[entry.id])
+        self.assertEqual(localized['localizations'], self.settings['localizations'])
         first, second = localized['extensions']
-        self.assertEqual(first['translations'], {
-            'zh-CN': {'displayName': '示例扩展', 'description': ''},
-            'en-US': {'displayName': 'A web-only title'},
-        })
-        self.assertEqual(first['displayName'], 'test.example.one')
-        self.assertEqual(first['description'], 'The first extension')
-        self.assertNotIn('translations', second)
+        self.assertEqual({key: first[key] for key in display}, display)
+        self.assertNotIn('localizations', second)
+        versions = sources[entries[0].source_path]['packages'][entries[0].id]['versions']
+        self.assertEqual({key: versions['1.0.0'][key] for key in display}, display)
+        self.assertEqual(versions['2.0.0-beta']['description'], 'Prerelease description')
+        self.assertNotIn('localizations', versions['2.0.0-beta'])
 
-        site = self.root / 'site'
-        site.mkdir()
-        (site / 'index.html').write_text('<title>$listing_name</title>', encoding='utf-8')
-        original = self.root / 'original'
-        translated = self.root / 'translated'
-        write_output(original, listing, data, sources, site)
-        write_output(translated, translated_listing, localized, localized_sources, site)
-        for path in sources:
-            self.assertEqual((original / path).read_bytes(), (translated / path).read_bytes())
-        module = (translated / 'listing-data.js').read_text(encoding='utf-8')
-        self.assertEqual(json.loads(module.removeprefix('export default ').removesuffix(';\n')), localized)
-
-    def test_translation_validation(self):
+    def test_localization_validation(self):
         invalid = (
-            ({'fr-FR': {'displayName': 'Example'}}, 'unknown fields'),
-            ({'zh-CN': {'name': 'Example'}}, 'unknown fields'),
+            ({'fr': {'displayName': 'Example'}}, 'containing a region'),
+            ({'zh-CN': {'name': 'Example'}}, 'must provide displayName or description'),
             ({'zh-CN': {'displayName': ' '}}, '120 characters'),
-            ({'zh-CN': {'description': 50}}, '2048 characters'),
+            ({'zh-CN': {'description': 50}}, '2048 UTF-8 bytes'),
             ({'ja-JP': {'description': '拡' * 683}}, '2048 UTF-8 bytes'),
+            ({'en-US': {'description': 'one'}, 'en-us': {'displayName': 'two'}}, 'duplicate locale'),
         )
-        for translation, error in invalid:
+        _, entries = load_config(self.config)
+        for localizations, error in invalid:
             with self.subTest(error=error):
-                self.settings['extensions'][0]['translations'] = translation
-                self.write_config()
                 with self.assertRaisesRegex(ValueError, error):
-                    load_config(self.config)
+                    build_source(entries[0], [('v1.0.0', 'https://example.invalid/archive', archive(
+                        entries[0].id, '1.0.0', display={'localizations': localizations},
+                    ))])
 
     def test_local_banner_is_copied_as_an_image(self):
         self.settings['bannerUrl'] = 'banner.png'
@@ -273,14 +269,17 @@ class DirectoryTests(unittest.TestCase):
         for entry in entries:
             package = sources[entry.source_path]['packages'][entry.id]
             versions = package['versions']
-            self.assertEqual(set(versions), {'1.0.0'})
-            filename = f'{entry.id}-1.0.0.alcomdextension'
-            self.assertEqual(versions['1.0.0']['url'],
-                             f'https://github.com/ALCOMD/Template-Extension-Listing/releases/download/v1.0.0/{filename}')
-            self.assertEqual(versions['1.0.0']['zipSHA256'], checksums[filename])
+            self.assertEqual(set(versions), {'1.1.0'})
+            filename = f'{entry.id}-1.1.0.alcomdextension'
+            self.assertEqual(versions['1.1.0']['url'],
+                             f'https://github.com/ALCOMD/Template-Extension-Listing/releases/download/v1.1.0/{filename}')
+            self.assertEqual(versions['1.1.0']['zipSHA256'], checksums[filename])
             with zipfile.ZipFile(release / filename) as demo_archive:
                 manifest = demo_archive.read('package.json')
-            self.assertEqual(manifest, (release / f'{entry.id}-1.0.0.package.json').read_bytes())
+            self.assertEqual(manifest, (release / f'{entry.id}-1.1.0.package.json').read_bytes())
+            original = json.loads(manifest)
+            self.assertTrue(all(display['displayName'] == original['displayName']
+                                for display in versions['1.1.0']['localizations'].values()))
 
     def test_distinct_packages_cannot_share_one_download_url(self):
         listing, entries = load_config(self.config)
@@ -372,6 +371,19 @@ class DirectoryTests(unittest.TestCase):
             self.assertEqual(list(github_assets('example/extension', 256, 'fixture')), [('v1.0.0', url, raw)])
         self.assertIn('Authorization', fetch.call_args_list[0].args[3])
         self.assertEqual(len(fetch.call_args_list[1].args), 3)
+
+    def test_explicit_releases_fetch_only_the_configured_archives(self):
+        url = 'https://github.com/example/extension/releases/download/v1.1.0/example.alcomdextension'
+        self.settings['extensions'][0]['releases'] = [url]
+        self.write_config()
+        _, entries = load_config(self.config)
+        blob = archive(entries[0].id, '1.1.0')
+        with patch('github_releases.fetch', return_value=blob) as fetch:
+            records = list(explicit_assets(entries[0].releases))
+        self.assertEqual(records, [('v1.1.0', url, blob)])
+        self.assertEqual(fetch.call_count, 1)
+        _, featured, _ = build_source(entries[0], records)
+        self.assertEqual(featured.version, '1.1.0')
 
 
 if __name__ == '__main__':

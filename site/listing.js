@@ -10,6 +10,7 @@ const detailsStatus = document.querySelector('#details-status');
 const menu = document.querySelector('#extension-menu');
 const download = document.querySelector('#download-extension');
 const directory = createRoot(document.querySelector('#extension-directory'));
+const regionSubtag = /^([a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})(-[a-z]{4})?-(?:[a-z]{2}|[0-9]{3})(?=-|$)/;
 let locale;
 let t;
 let openExtension;
@@ -26,7 +27,19 @@ function setText(parent, selector, text) {
 }
 
 function localizedText(record, key) {
-    return record.translations?.[locale]?.[key] ?? record[key];
+    const requested = locale.toLowerCase();
+    const regionalGroup = requested.replace(regionSubtag, '$1$2-*');
+    let fallback;
+    for (const [audience, values] of Object.entries(record.localizations ?? {})) {
+        const text = values?.[key];
+        if (typeof text !== 'string' || !text.trim()) continue;
+        const tag = audience.toLowerCase();
+        if (tag === requested) return text;
+        if (tag.replace(regionSubtag, '$1$2-*') === regionalGroup && (!fallback || tag < fallback.tag)) {
+            fallback = { text, tag };
+        }
+    }
+    return fallback?.text ?? record[key];
 }
 
 function renderDetails(extension) {

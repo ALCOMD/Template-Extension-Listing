@@ -14,6 +14,8 @@ It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Se
 
 - Configure the extension listing with `source.json`.
 - Use the optional `infoLink` for the toolbar link and select its icon from the link host.
+- Read `displayName`, `description`, and `localizations` from each release archive and include them in that version's extension source record.
+- Match the VPM listing's regional locale fallback, narrow-screen operation menu, and details layout.
 
 ### Fixed
 
