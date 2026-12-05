@@ -7,7 +7,6 @@ const messages = {
     Dark: { 'zh-CN': '深色', 'ja-JP': 'ダーク' },
     Close: { 'zh-CN': '关闭', 'ja-JP': '閉じる' },
     'Published by {publisher}': { 'zh-CN': '由 {publisher} 发布', 'ja-JP': '発行元：{publisher}' },
-    'View on GitHub': { 'zh-CN': '在 GitHub 上查看', 'ja-JP': 'GitHub で見る' },
     'Extension listing': { 'zh-CN': '扩展目录', 'ja-JP': '拡張機能一覧' },
     'Search extensions': { 'zh-CN': '搜索扩展', 'ja-JP': '拡張機能を検索' },
     Extensions: { 'zh-CN': '扩展', 'ja-JP': '拡張機能' },

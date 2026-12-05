@@ -1,0 +1,14 @@
+{
+    "name": "Example Extension Listing",
+    "description": "Extensions published by Example Studio.",
+    "author": {
+        "name": "Example Studio"
+    },
+    "siteUrl": "https://example.invalid/extensions/",
+    "extensions": [
+        {
+            "id": "dev.example.extension",
+            "description": "Describe what this extension does."
+        }
+    ]
+}

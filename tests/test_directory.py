@@ -1,4 +1,5 @@
 import base64
+from copy import deepcopy
 import hashlib
 import io
 import json
@@ -14,27 +15,22 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from build_listing import build_source, catalog_assets, load_config, local_assets, make_directory, write_output
+from build_listing import build_source, catalog_assets, load_config, local_assets, make_directory, render_page, write_output
 from github_releases import github_assets
 from release_package import COMPONENT, MANIFEST
 
 
-SETTINGS = '''
-[listing]
-name = "Example & directory"
-description = "Browse <extensions>"
-publisher = "Example Publisher"
-publisher_url = "https://example.invalid/"
-site_url = "https://example.invalid/listing/"
-repository_url = "https://github.com/example/listing"
+SETTINGS = {
+    'name': 'Example & directory',
+    'description': 'Browse <extensions>',
+    'author': {'name': 'Example Publisher', 'url': 'https://example.invalid/'},
+    'siteUrl': 'https://example.invalid/listing/',
+    'extensions': [
+        {'id': 'test.example.one', 'description': 'The first extension'},
+        {'id': 'test.example.two'},
+    ],
+}
 
-[[extensions]]
-id = "test.example.one"
-description = "The first extension"
-
-[[extensions]]
-id = "test.example.two"
-'''
 
 def archive(extension_id, version, api=1, publisher='Example', extra_path=None, omit_requirements=None,
             manifest_path=MANIFEST, manifest_bytes=None):
@@ -66,8 +62,12 @@ def archive(extension_id, version, api=1, publisher='Example', extra_path=None, 
 class DirectoryTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.config = self.root / 'listing.toml'
-        self.config.write_text(SETTINGS, encoding='utf-8')
+        self.config = self.root / 'source.json'
+        self.settings = deepcopy(SETTINGS)
+        self.write_config()
+
+    def write_config(self):
+        self.config.write_text(json.dumps(self.settings), encoding='utf-8')
 
     def test_directory_keeps_each_extension_source_independent(self):
         listing, entries = load_config(self.config)
@@ -135,21 +135,15 @@ class DirectoryTests(unittest.TestCase):
             for entry in entries
         }
         data, sources = make_directory(listing, entries, lambda entry: assets[entry.id])
-        translated_config = SETTINGS.replace('[[extensions]]', '''[listing.translations.zh-CN]
-name = "示例目录"
-
-[listing.translations.ja-JP]
-description = "拡張機能を探す"
-
-[[extensions]]''', 1).replace('description = "The first extension"', '''description = "The first extension"
-
-[extensions.translations.zh-CN]
-display_name = "示例扩展"
-description = ""
-
-[extensions.translations.en-US]
-display_name = "A web-only title"''')
-        self.config.write_text(translated_config, encoding='utf-8')
+        self.settings['translations'] = {
+            'zh-CN': {'name': '示例目录'},
+            'ja-JP': {'description': '拡張機能を探す'},
+        }
+        self.settings['extensions'][0]['translations'] = {
+            'zh-CN': {'displayName': '示例扩展', 'description': ''},
+            'en-US': {'displayName': 'A web-only title'},
+        }
+        self.write_config()
         translated_listing, translated_entries = load_config(self.config)
         localized, localized_sources = make_directory(translated_listing, translated_entries, lambda entry: assets[entry.id])
 
@@ -177,20 +171,22 @@ display_name = "A web-only title"''')
 
     def test_translation_validation(self):
         invalid = (
-            ('[extensions.translations.fr-FR]\ndisplay_name = "Example"', 'unknown fields'),
-            ('[extensions.translations.zh-CN]\nname = "Example"', 'unknown fields'),
-            ('[extensions.translations.zh-CN]\ndisplay_name = " "', '120 characters'),
-            ('[extensions.translations.zh-CN]\ndescription = 50', '2048 characters'),
-            ('[extensions.translations.ja-JP]\ndescription = "' + '拡' * 683 + '"', '2048 UTF-8 bytes'),
+            ({'fr-FR': {'displayName': 'Example'}}, 'unknown fields'),
+            ({'zh-CN': {'name': 'Example'}}, 'unknown fields'),
+            ({'zh-CN': {'displayName': ' '}}, '120 characters'),
+            ({'zh-CN': {'description': 50}}, '2048 characters'),
+            ({'ja-JP': {'description': '拡' * 683}}, '2048 UTF-8 bytes'),
         )
         for translation, error in invalid:
             with self.subTest(error=error):
-                self.config.write_text(SETTINGS + '\n' + translation, encoding='utf-8')
+                self.settings['extensions'][0]['translations'] = translation
+                self.write_config()
                 with self.assertRaisesRegex(ValueError, error):
                     load_config(self.config)
 
     def test_local_banner_is_copied_as_an_image(self):
-        self.config.write_text(SETTINGS.replace('[listing]', '[listing]\nbanner = "banner.png"'), encoding='utf-8')
+        self.settings['bannerUrl'] = 'banner.png'
+        self.write_config()
         image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9xsAAAAASUVORK5CYII=')
         (self.root / 'banner.png').write_bytes(image)
         listing, entries = load_config(self.config)
@@ -269,7 +265,7 @@ display_name = "A web-only title"''')
         for filename, digest in checksums.items():
             self.assertEqual(hashlib.sha256((release / filename).read_bytes()).hexdigest(), digest)
 
-        listing, entries = load_config(demo / 'listing.toml')
+        listing, entries = load_config(demo / 'source.json')
         catalog_file = demo / 'assets.json'
         catalog = catalog_assets(catalog_file, entries)
         _, sources = make_directory(listing, entries, lambda entry: local_assets(catalog[entry.id]))
@@ -296,12 +292,53 @@ display_name = "A web-only title"''')
             make_directory(listing, entries, package_with_shared_url)
 
     def test_configuration_rejects_unsafe_inputs(self):
-        self.config.write_text(SETTINGS.replace('[listing]', '[listing]\nbanner = "../outside.png"'), encoding='utf-8')
+        self.settings['bannerUrl'] = '../outside.png'
+        self.write_config()
         with self.assertRaisesRegex(ValueError, 'configuration directory'):
             load_config(self.config)
-        self.config.write_text(SETTINGS.replace('test.example.two', 'test.example.one'), encoding='utf-8')
+        del self.settings['bannerUrl']
+        self.settings['extensions'][1]['id'] = self.settings['extensions'][0]['id']
+        self.write_config()
         with self.assertRaisesRegex(ValueError, 'duplicate configured extension ID'):
             load_config(self.config)
+
+    def test_optional_info_link_uses_the_configured_label_and_domain_icon(self):
+        for url, icon in [
+            ('https://github.com/example/listing', 'github'),
+            ('https://gist.github.com/example/listing', 'github'),
+            ('http://github.com.example.invalid/manual#intro', 'website'),
+        ]:
+            with self.subTest(url=url):
+                self.settings['infoLink'] = {'url': url, 'text': 'Read the <manual>'}
+                self.write_config()
+                listing, _ = load_config(self.config)
+                html = render_page({
+                    'publisher': listing.publisher, 'publisherUrl': listing.publisher_url,
+                    'name': listing.name, 'description': listing.description,
+                    'infoLink': listing.info_link, 'banner': None, 'extensions': [],
+                }, '$information_url | $information_text | $information_icon')
+                self.assertEqual(html, f'{url} | Read the &lt;manual&gt; | {icon}')
+        for info, error in [
+            ({'url': 'https://example.invalid/'}, 'infoLink has missing or unknown fields'),
+            ({'url': 'javascript:alert(1)', 'text': 'Unsafe'}, 'valid anonymous web URL'),
+        ]:
+            with self.subTest(info=info):
+                self.settings['infoLink'] = info
+                self.write_config()
+                with self.assertRaisesRegex(ValueError, error):
+                    load_config(self.config)
+
+    def test_configuration_requires_strict_json(self):
+        cases = (
+            ('{"author": {"name": "One", "name": "Two"}}', 'duplicate JSON member'),
+            ('{"description": NaN}', 'invalid JSON constant'),
+            ('[]', 'source.json has missing or unknown fields'),
+        )
+        for config, error in cases:
+            with self.subTest(error=error):
+                self.config.write_text(config, encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, error):
+                    load_config(self.config)
 
     def test_github_asset_download_is_anonymous(self):
         _, entries = load_config(self.config)

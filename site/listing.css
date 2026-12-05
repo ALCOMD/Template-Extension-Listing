@@ -41,8 +41,8 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .listing-actions { grid-area: actions; justify-self: end; }
 .listing-toolbar { display: flex; align-items: center; gap: 0.5rem; }
 .listing-toolbar md-icon .toolbar-symbol { fill: currentColor; stroke: none; }
-.github-symbol { display: block; inline-size: 24px; block-size: 24px; fill: currentColor; }
-.repository-link {
+.listing-info-symbol { display: block; inline-size: 24px; block-size: 24px; fill: currentColor; }
+.listing-info-fallback {
     display: grid;
     place-items: center;
     inline-size: 40px;
@@ -50,6 +50,7 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
     border-radius: 50%;
     color: var(--md-sys-color-on-surface-variant);
 }
+.listing-info-link[href=""] { display: none; }
 search md-outlined-text-field, md-dialog md-outlined-text-field { inline-size: 100%; }
 
 #extension-directory .desktop-list-viewport { height: auto; max-block-size: 40rem; }

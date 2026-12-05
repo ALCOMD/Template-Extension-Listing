@@ -6,8 +6,8 @@ Publish a Material 3 directory for one or more ALCOMD extensions. Each row repre
 
 ## Set up a listing
 
-1. Use **Use this template** to create a repository, then edit `listing.toml`. Set the listing name, publisher, public HTTPS URL, and GitHub repository. You can add an optional 5:1 banner as a PNG, JPEG, or WebP file.
-2. Add a `[[extensions]]` entry for each extension ID. Each row installs from its own source URL, which the details dialog also shows for manual installation. Use one release repository per extension and set `release_repository` for each extension hosted elsewhere.
+1. Use **Use this template** to create a repository, then edit `source.json`. Set the listing name, description, `author.name`, and the public HTTPS site root in `siteUrl`. You can set `author.url` and add a relative `bannerUrl` for a 5:1 PNG, JPEG, or WebP file. Set `infoLink.url` and `infoLink.text` for an optional toolbar link. GitHub addresses use the GitHub icon. Other addresses use the Material website icon. The text becomes the tooltip and accessible name.
+2. Add an entry in `extensions` for each extension ID. Each row installs from its own source URL, which the details dialog also shows for manual installation. Use one release repository per extension and set `releaseRepository` for each extension hosted elsewhere.
 3. To publish to GitHub Pages, select **GitHub Actions** as the publishing source and set the repository variable `ALCOMD_PUBLISH_PAGES` to `true`. For another HTTPS host, use the generated site artifact.
 4. Publish an extension with the workflow below, or run **Build extension listing** from the default branch to refresh an existing listing. The workflow also refreshes after ordinary GitHub Release changes in this repository. If an extension is published in another repository, run the listing workflow manually.
 
@@ -17,7 +17,7 @@ The build validates extension archives, checks extension IDs and release version
 
 The included starter is a no-op extension with a working WebAssembly lifecycle component. Its manifest is `starter/package.json`. The repository's root `package.json` configures the listing's Node.js build.
 
-1. Update the starter manifest and match its extension ID in `listing.toml`. To publish your own code, adapt the repository-local build step in [the release workflow](.github/workflows/release.yml). Build your WebAssembly component first, then pass its path to `tools.build_release` with `--component`, or run your own packager to generate the same three assets in `dist/release`. If you move the manifest, pass its path with `--manifest` and update the workflow's version check.
+1. Update the starter manifest and match its extension ID in `source.json`. To publish your own code, adapt the repository-local build step in [the release workflow](.github/workflows/release.yml). Build your WebAssembly component first, then pass its path to `tools.build_release` with `--component`, or run your own packager to generate the same three assets in `dist/release`. If you move the manifest, pass its path with `--manifest` and update the workflow's version check.
 2. Run **Publish extension release** manually in Actions and enter the version in the manifest, such as `0.1.0`. The preview uses read-only repository access and uploads only the `release-assets` workflow artifact, which contains the archive, its identical standalone JSON manifest, and `SHA256SUMS.txt`.
 3. Push the commit and a matching stable version tag such as `v0.1.0`. The tag-push workflow builds the same assets, verifies them, publishes the GitHub Release, and starts the listing workflow on the default branch. It verifies existing releases on reruns and refuses to overwrite differing assets.
 
@@ -40,30 +40,49 @@ node tools/build-material.mjs dist/site
 python -m http.server 8000 --bind 127.0.0.1 --directory dist/site
 ```
 
-To build from local archives, replace `--github-repository owner/extension` with `--catalog assets.json`. Each catalog entry contains `extension_id`, `tag`, `path`, and the public HTTPS `url` where those exact archive bytes will be served. The installation links use `site_url` even in a local preview.
+To build from local archives, replace `--github-repository owner/extension` with `--catalog assets.json`. Each catalog entry contains `extension_id`, `tag`, `path`, and the public HTTPS `url` where those exact archive bytes will be served. The installation links use `siteUrl` even in a local preview.
 
 The page layout follows the published [VRChat listing example](https://vrchat-community.github.io/template-package-listing/). Buttons, text fields, icon buttons, menus, dialogs, and typography use [Material Web 2.5.0](https://github.com/material-components/material-web), the version used by ALCOMD Desktop. Material Web is in maintenance mode and is bundled from the locked dependencies.
 
 The directory uses ALCOMD Desktop’s `DesktopList` with its matching table styles and scroll area. React renders the directory, and OverlayScrollbars provides the same scroll behavior as the desktop list. Both dependencies are pinned to the desktop versions and bundled locally. The rest of the page continues to use static markup and Material Web.
 
-The **Color mode** and **Language** buttons above the listing offer the desktop app’s System, Light, and Dark modes and its English, Simplified Chinese, and Japanese interface languages. System mode follows the browser’s preferences. Selections are saved for this listing in the browser. The adjacent **GitHub** button opens the configured repository.
+The **Color mode** and **Language** buttons above the listing offer the desktop app’s System, Light, and Dark modes and its English, Simplified Chinese, and Japanese interface languages. System mode follows the browser’s preferences. Selections are saved for this listing in the browser. When configured, the adjacent icon button opens the URL in `infoLink`.
 
 ### Localize the listing content
 
 Publishers can translate the directory title and description, and the display name and description of each extension. Use `en-US`, `zh-CN`, or `ja-JP` as the locale key. The page uses the base value for each field without a translation. These translations apply only to the web directory. The extension source documents served to ALCOMD always use the base values.
 
-```toml
-[listing.translations.zh-CN]
-name = "示例扩展目录"
-description = "查看并安装示例扩展。"
-
-[[extensions]]
-id = "example.tools.notes"
-description = "Add notes to a project."
-
-[extensions.translations.zh-CN]
-display_name = "项目笔记"
-description = "为项目添加笔记。"
+```json
+{
+    "name": "Example Extension Listing",
+    "description": "Browse and install example extensions.",
+    "author": {
+        "name": "Example Studio"
+    },
+    "siteUrl": "https://example.invalid/extensions/",
+    "infoLink": {
+        "url": "https://github.com/example/extensions",
+        "text": "View on GitHub"
+    },
+    "translations": {
+        "zh-CN": {
+            "name": "示例扩展目录",
+            "description": "查看并安装示例扩展。"
+        }
+    },
+    "extensions": [
+        {
+            "id": "example.tools.notes",
+            "description": "Add notes to a project.",
+            "translations": {
+                "zh-CN": {
+                    "displayName": "项目笔记",
+                    "description": "为项目添加笔记。"
+                }
+            }
+        }
+    ]
+}
 ```
 
 ## Rebuild the example
@@ -72,7 +91,7 @@ The example uses two no-op extensions. The example tools generate the directory 
 
 ```sh
 python -B demos/build.py dist/demo-inputs
-python -B tools/build_listing.py --config dist/demo-inputs/listing.toml --catalog dist/demo-inputs/assets.json --output dist/demo-site
+python -B tools/build_listing.py --config dist/demo-inputs/source.json --catalog dist/demo-inputs/assets.json --output dist/demo-site
 node tools/build-material.mjs dist/demo-site
 ```
 

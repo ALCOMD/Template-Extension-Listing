@@ -50,7 +50,7 @@ jobs:
                   GITHUB_TOKEN: ${{ github.token }}
                   RELEASE_REPOSITORY: ${{ github.repository }}
               run: |
-                  python -B tools/build_listing.py --github-repository "$RELEASE_REPOSITORY" --output dist/site
+                  python -B tools/build_listing.py --config source.json --github-repository "$RELEASE_REPOSITORY" --output dist/site
                   node tools/build-material.mjs dist/site
             - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
               with:

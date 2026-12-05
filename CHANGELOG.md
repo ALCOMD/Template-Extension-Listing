@@ -9,6 +9,11 @@ It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Se
 
 - Build, check, and preview the starter extension or your own release assets through GitHub Actions. A matching stable version tag publishes the verified assets and refreshes the installation directory.
 
+### Changed
+
+- Configure the extension listing with `source.json`.
+- Use the optional `infoLink` for the toolbar link and select its icon from the link host.
+
 ### Fixed
 
 - Resolve namespaced stylesheet paths when collecting third-party license notices on Linux.

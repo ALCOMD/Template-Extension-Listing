@@ -12,7 +12,6 @@ import shutil
 from string import Template
 import subprocess
 import tempfile
-import tomllib
 from urllib.parse import quote, urlencode, urlsplit
 import zipfile
 
@@ -38,7 +37,7 @@ class Listing:
     publisher: str
     publisher_url: str | None
     site_url: str
-    repository_url: str
+    info_link: dict[str, str] | None
     banner: Path | None
     translations: dict[str, dict[str, str]]
 
@@ -72,18 +71,23 @@ def read_bounded(path, limit):
     return data
 
 
-def https_url(value):
+def web_url(value, schemes, *, allow_fragment=False):
     if (
-        not isinstance(value, str) or not value.startswith('https://')
-        or len(value.encode()) > 8192 or '\\' in value
+        not isinstance(value, str) or len(value.encode()) > 8192 or '\\' in value
         or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)
     ):
-        raise ValueError('expected a valid anonymous HTTPS URL')
+        raise ValueError('expected a valid anonymous web URL')
     parts = urlsplit(value)
-    if not parts.hostname or parts.username is not None or parts.password is not None or '#' in value:
-        raise ValueError('HTTPS URL requires a host and cannot contain user information or a fragment')
-    _ = parts.port
+    if (
+        parts.scheme not in schemes or not parts.hostname or parts.username is not None
+        or (parts.port is not None and parts.port <= 0) or (not allow_fragment and '#' in value)
+    ):
+        raise ValueError('expected a valid anonymous web URL')
     return parts
+
+
+def https_url(value):
+    return web_url(value, {'https'})
 
 
 def validate_repository(value):
@@ -119,13 +123,12 @@ def read_translations(value, section, name_field):
         fields(translation, label, set(), {name_field, 'description'})
         localized = {}
         if name_field in translation:
-            output_name = 'displayName' if name_field == 'display_name' else 'name'
-            localized[output_name] = text(translation[name_field], f'{label}.{name_field}', 120)
+            localized[name_field] = text(translation[name_field], f'{label}.{name_field}', 120)
         if 'description' in translation:
             description_label = f'{label}.description'
             localized['description'] = (
                 extension_description(translation['description'], description_label)
-                if name_field == 'display_name'
+                if name_field == 'displayName'
                 else text(translation['description'], description_label, 2048, optional=True)
             )
         if localized:
@@ -134,7 +137,7 @@ def read_translations(value, section, name_field):
 
 
 def banner_file(directory, banner):
-    relative = Path(text(banner, 'banner', 512))
+    relative = Path(text(banner, 'bannerUrl', 512))
     resolved_directory = directory.resolve()
     resolved = (resolved_directory / relative).resolve()
     if relative.is_absolute() or not resolved.is_relative_to(resolved_directory):
@@ -157,23 +160,29 @@ def read_banner(path):
 
 
 def load_config(path):
-    data = tomllib.loads(read_bounded(path, 256 * 1024).decode())
-    fields(data, 'listing.toml', {'listing', 'extensions'}, set())
-    listing = data['listing']
-    fields(listing, '[listing]', {'name', 'description', 'publisher', 'site_url', 'repository_url'}, {'publisher_url', 'banner', 'translations'})
-    site = https_url(listing['site_url'])
-    if '?' in listing['site_url'] or not site.path.endswith('/'):
-        raise ValueError('site_url must be the HTTPS site root ending in / with no query')
-    https_url(listing['repository_url'])
-    if 'publisher_url' in listing:
-        https_url(listing['publisher_url'])
-    banner = banner_file(path.parent, listing['banner']) if 'banner' in listing else None
+    data = strict_json(read_bounded(path, 256 * 1024).decode('utf-8'))
+    fields(data, 'source.json',
+           {'name', 'description', 'author', 'siteUrl', 'extensions'},
+           {'bannerUrl', 'infoLink', 'translations'})
+    author = data['author']
+    fields(author, 'author', {'name'}, {'url'})
+    if 'url' in author:
+        https_url(author['url'])
+    site = https_url(data['siteUrl'])
+    if '?' in data['siteUrl'] or not site.path.endswith('/'):
+        raise ValueError('siteUrl must be the HTTPS site root ending in / with no query')
+    info_link = data.get('infoLink')
+    if 'infoLink' in data:
+        fields(info_link, 'infoLink', {'url', 'text'}, set())
+        web_url(info_link['url'], {'http', 'https'}, allow_fragment=True)
+        text(info_link['text'], 'infoLink.text', 120)
+    banner = banner_file(path.parent, data['bannerUrl']) if 'bannerUrl' in data else None
     settings = Listing(
-        text(listing['name'], 'name', 120),
-        text(listing['description'], 'description', 2048, optional=True),
-        text(listing['publisher'], 'publisher', 120),
-        listing.get('publisher_url'), listing['site_url'], listing['repository_url'], banner,
-        read_translations(listing.get('translations', {}), '[listing]', 'name'),
+        text(data['name'], 'name', 120),
+        text(data['description'], 'description', 2048, optional=True),
+        text(author['name'], 'author.name', 120),
+        author.get('url'), data['siteUrl'], info_link, banner,
+        read_translations(data.get('translations', {}), 'listing', 'name'),
     )
     extensions = data['extensions']
     if not isinstance(extensions, list) or not 1 <= len(extensions) <= MAX_EXTENSIONS:
@@ -181,20 +190,20 @@ def load_config(path):
     entries = []
     ids = set()
     for entry in extensions:
-        fields(entry, '[[extensions]]', {'id'}, {'display_name', 'description', 'release_repository', 'translations'})
+        fields(entry, 'extension', {'id'}, {'displayName', 'description', 'releaseRepository', 'translations'})
         extension_id = validate_id(entry['id'])
         if extension_id in ids:
             raise ValueError(f'duplicate configured extension ID {extension_id}')
         ids.add(extension_id)
         description = extension_description(entry.get('description', ''), 'extension description')
-        if 'display_name' in entry:
-            text(entry['display_name'], 'display_name', 120)
-        if 'release_repository' in entry:
-            validate_repository(entry['release_repository'])
+        if 'displayName' in entry:
+            text(entry['displayName'], 'extension displayName', 120)
+        if 'releaseRepository' in entry:
+            validate_repository(entry['releaseRepository'])
         entries.append(Entry(
-            extension_id, entry.get('display_name'),
-            description, entry.get('release_repository'),
-            read_translations(entry.get('translations', {}), '[[extensions]]', 'display_name'),
+            extension_id, entry.get('displayName'),
+            description, entry.get('releaseRepository'),
+            read_translations(entry.get('translations', {}), 'extension', 'displayName'),
         ))
     return settings, entries
 
@@ -288,7 +297,7 @@ def make_directory(listing, entries, assets_for):
         'description': listing.description,
         'publisher': listing.publisher,
         'publisherUrl': listing.publisher_url,
-        'repositoryUrl': listing.repository_url,
+        'infoLink': listing.info_link,
         'banner': f'assets/banner{listing.banner.suffix.lower()}' if listing.banner else None,
         'extensions': records,
     }
@@ -301,6 +310,12 @@ def render_page(data, html):
     publisher = escape(data['publisher'])
     if data['publisherUrl']:
         publisher = f'<a href="{escape(data["publisherUrl"])}">{publisher}</a>'
+    info_link = data['infoLink'] or {}
+    information_url = info_link.get('url', '')
+    information_host = urlsplit(information_url).hostname or ''
+    information_icon = (
+        'github' if information_host == 'github.com' or information_host.endswith('.github.com') else 'website'
+    )
     banner = ''
     if data['banner']:
         banner = f'<img class="listing-banner" src="{escape(data["banner"])}" width="900" height="180" alt="">'
@@ -312,7 +327,9 @@ def render_page(data, html):
         listing_name=escape(data['name']),
         listing_description=escape(data['description']),
         publisher=publisher,
-        repository_url=escape(data['repositoryUrl']),
+        information_url=escape(information_url),
+        information_text=escape(info_link.get('text', '')),
+        information_icon=information_icon,
         asset_banner=banner,
         noscript_install_links=install_links,
     )
@@ -345,7 +362,7 @@ def write_output(output, listing, data, sources, site=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=ROOT / 'listing.toml')
+    parser.add_argument('--config', type=Path, default=ROOT / 'source.json')
     parser.add_argument('--output', type=Path, required=True)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--catalog', type=Path, help='local archives and their public URLs')

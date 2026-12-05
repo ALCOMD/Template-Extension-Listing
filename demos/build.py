@@ -31,11 +31,11 @@ EXAMPLES = [
         'description': 'Open ALCOMD from the catalog to review and install this sample extension.',
         'translations': {
             'zh-CN': {
-                'display_name': '项目扩展示例',
+                'displayName': '项目扩展示例',
                 'description': '从目录打开 ALCOMD，查看并安装这个示例扩展。',
             },
             'ja-JP': {
-                'display_name': 'プロジェクト拡張機能のサンプル',
+                'displayName': 'プロジェクト拡張機能のサンプル',
                 'description': 'カタログから ALCOMD を開き、このサンプルの内容を確認してインストールできます。',
             },
         },
@@ -46,11 +46,11 @@ EXAMPLES = [
         'description': 'Copy the extension source URL and add this sample manually in ALCOMD.',
         'translations': {
             'zh-CN': {
-                'display_name': '工作区扩展示例',
+                'displayName': '工作区扩展示例',
                 'description': '复制扩展源地址，在 ALCOMD 中手动添加这个示例扩展。',
             },
             'ja-JP': {
-                'display_name': 'ワークスペース拡張機能のサンプル',
+                'displayName': 'ワークスペース拡張機能のサンプル',
                 'description': '拡張機能ソースの URL をコピーして、このサンプルを ALCOMD に手動で追加できます。',
             },
         },
@@ -78,34 +78,24 @@ def write_archive(path, manifest, component):
             archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
 
 
-def translation_lines(section, translations):
-    for locale, fields in translations.items():
-        yield ''
-        yield f'[{section}.translations.{locale}]'
-        for field, value in fields.items():
-            yield f'{field} = {json.dumps(value, ensure_ascii=False)}'
-
-
-def listing_toml():
-    listing = [
-        '[listing]',
-        'name = "ALCOMD Extension Catalog Example"',
-        'description = "Example listing of ALCOMD extensions."',
-        'publisher = "ALCOMD"',
-        'publisher_url = "https://github.com/ALCOMD"',
-        f'site_url = "{SITE_URL}"',
-        f'repository_url = "{REPOSITORY_URL}"',
-        'banner = "banner.png"',
-    ]
-    listing.extend(translation_lines('listing', LISTING_TRANSLATIONS))
-    for example in EXAMPLES:
-        listing.extend((
-            '', '[[extensions]]',
-            f'id = {json.dumps(example["id"])}',
-            f'description = {json.dumps(example["description"])}',
-        ))
-        listing.extend(translation_lines('extensions', example['translations']))
-    return '\n'.join(listing) + '\n'
+def listing_source():
+    return {
+        'name': 'ALCOMD Extension Catalog Example',
+        'description': 'Example listing of ALCOMD extensions.',
+        'author': {'name': 'ALCOMD', 'url': 'https://github.com/ALCOMD'},
+        'siteUrl': SITE_URL,
+        'infoLink': {'url': REPOSITORY_URL, 'text': 'View on GitHub'},
+        'bannerUrl': 'banner.png',
+        'translations': LISTING_TRANSLATIONS,
+        'extensions': [
+            {
+                'id': example['id'],
+                'description': example['description'],
+                'translations': example['translations'],
+            }
+            for example in EXAMPLES
+        ],
+    }
 
 
 def write_fixture(output, component):
@@ -141,7 +131,7 @@ def write_fixture(output, component):
         for asset in sorted(release.iterdir())
     )
     (release / 'SHA256SUMS.txt').write_bytes(checksums.encode('ascii'))
-    (output / 'listing.toml').write_text(listing_toml(), encoding='utf-8')
+    (output / 'source.json').write_text(json.dumps(listing_source(), ensure_ascii=False, indent=4) + '\n', encoding='utf-8')
     (output / 'assets.json').write_text(json.dumps(catalog, indent=4) + '\n', encoding='utf-8')
     shutil.copyfile(DEMO / 'banner.png', output / 'banner.png')
     (output / 'public').mkdir()
