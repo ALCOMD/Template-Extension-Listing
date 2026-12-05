@@ -1,4 +1,4 @@
-import { createElement, createRoot, DesktopList } from './material.js';
+import { createElement, createRoot, DesktopList, flushSync } from './material.js';
 import listing from './listing-data.js';
 import { createTranslator, resolveLocale } from './messages.js';
 
@@ -196,7 +196,8 @@ window.addEventListener('listing-preference-change', event => {
 });
 
 search.addEventListener('input', renderDirectory);
-renderLanguage();
+// Commit the initial list before the render-blocking entry module finishes.
+flushSync(renderLanguage);
 syncPreferenceMenus();
 toolbar.hidden = false;
 
