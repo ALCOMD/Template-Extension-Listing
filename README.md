@@ -6,13 +6,28 @@ Publish a Material 3 directory for one or more ALCOMD extensions. Each row repre
 
 ## Set up a listing
 
-1. Use **Use this template** to create a repository, then edit `listing.toml`. Set the listing name, publisher, public HTTPS URL and GitHub repository. You can add an optional 5:1 banner as a PNG, JPEG, or WebP file in the repository.
-2. Add a `[[extensions]]` entry for each extension ID. You can also set its description. Each row installs from its own source URL. The details dialog shows and copies that URL for manual installation.
-3. Publish `.alcomdextension` archives with a root `package.json` as GitHub Releases. Make each release tag match the manifest version, optionally with a `v` prefix. For automatic discovery, use one release repository per extension and configure `release_repository` on each entry hosted elsewhere.
-4. Run **Build extension listing** in Actions. It also runs after release changes in this repository. For releases in other repositories or releases published with a workflow token, run it manually.
-5. To publish to GitHub Pages, select **GitHub Actions** as the publishing source, set the repository variable `ALCOMD_PUBLISH_PAGES` to `true`, and run the workflow. You can use another HTTPS host by uploading the generated site artifact.
+1. Use **Use this template** to create a repository, then edit `listing.toml`. Set the listing name, publisher, public HTTPS URL, and GitHub repository. You can add an optional 5:1 banner as a PNG, JPEG, or WebP file.
+2. Add a `[[extensions]]` entry for each extension ID. Each row installs from its own source URL, which the details dialog also shows for manual installation. Use one release repository per extension and set `release_repository` for each extension hosted elsewhere.
+3. To publish to GitHub Pages, select **GitHub Actions** as the publishing source and set the repository variable `ALCOMD_PUBLISH_PAGES` to `true`. For another HTTPS host, use the generated site artifact.
+4. Publish an extension with the workflow below, or run **Build extension listing** from the default branch to refresh an existing listing. The workflow also refreshes after ordinary GitHub Release changes in this repository. If an extension is published in another repository, run the listing workflow manually.
 
 The build validates extension archives, checks extension IDs and release versions, and writes one ALCOMD v1 source document per extension with each release archive's SHA-256. The published site contains the Material Web bundle and its license notices. It loads its UI and data from the same host.
+
+## Publish an extension
+
+The included starter is a no-op extension with a working WebAssembly lifecycle component. Its manifest is `starter/package.json`. The repository's root `package.json` configures the listing's Node.js build.
+
+1. Update the starter manifest and match its extension ID in `listing.toml`. To publish your own code, adapt the repository-local build step in [the release workflow](.github/workflows/release.yml). Build your WebAssembly component first, then pass its path to `tools.build_release` with `--component`, or run your own packager to generate the same three assets in `dist/release`. If you move the manifest, pass its path with `--manifest` and update the workflow's version check.
+2. Run **Publish extension release** manually in Actions and enter the version in the manifest, such as `0.1.0`. The preview uses read-only repository access and uploads only the `release-assets` workflow artifact, which contains the archive, its identical standalone JSON manifest, and `SHA256SUMS.txt`.
+3. Push the commit and a matching stable version tag such as `v0.1.0`. The tag-push workflow builds the same assets, verifies them, publishes the GitHub Release, and starts the listing workflow on the default branch. It verifies existing releases on reruns and refuses to overwrite differing assets.
+
+For a local preview of the unchanged starter, use Python 3.11 or later.
+
+```sh
+python -B tools/publish_release.py check-version --tag v0.1.0 --manifest starter/package.json
+python -B -m tools.build_release --tag v0.1.0 --assets dist/release
+python -B tools/publish_release.py verify --tag v0.1.0 --assets dist/release
+```
 
 ## Local build
 
@@ -61,4 +76,4 @@ python -B tools/build_listing.py --config dist/demo-inputs/listing.toml --catalo
 node tools/build-material.mjs dist/demo-site
 ```
 
-Upload the contents of `dist/demo-inputs/release/` to the example's `v1.0.0` Release. It contains two extension archives, their separately downloadable `package.json` manifests, and a single `SHA256SUMS.txt`. Copy `dist/demo-inputs/public/` into `dist/demo-site/`. The template's own Pages site deploys the example built with `--catalog` from its `demo` branch, and the two source indexes point to the archives in the Release.
+The example's `v1.0.0` Release contains the two generated extension archives, their separately downloadable `package.json` manifests, and a single `SHA256SUMS.txt`. Copy `dist/demo-inputs/public/` into `dist/demo-site/` to reproduce the full site. The template repository publishes this example from its `demo` branch. Its starter extension is available for workflow previews.

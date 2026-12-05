@@ -1,0 +1,75 @@
+name: Publish extension release
+
+on:
+    push:
+        tags:
+            - 'v[0-9]+.[0-9]+.[0-9]+'
+    workflow_dispatch:
+        inputs:
+            version:
+                description: 'Version in the extension manifest (X.Y.Z)'
+                required: true
+                type: string
+
+concurrency:
+    group: extension-release-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+env:
+    RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+
+jobs:
+    package:
+        # This repository's shared demo release is built separately from the starter.
+        if: github.event_name == 'workflow_dispatch' || (github.event.created && github.repository != 'ALCOMD/Template-Extension-Listing')
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+              with:
+                  python-version: '3.11'
+            - name: Check the extension version
+              run: python -B tools/publish_release.py check-version --tag "$RELEASE_TAG" --manifest starter/package.json
+            - name: Build the extension
+              run: python -B -m tools.build_release --tag "$RELEASE_TAG" --assets dist/release
+            - name: Verify the release assets
+              run: python -B tools/publish_release.py verify --tag "$RELEASE_TAG" --assets dist/release
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: release-assets
+                  path: dist/release
+                  if-no-files-found: error
+                  overwrite: true
+
+    publish:
+        if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && github.repository != 'ALCOMD/Template-Extension-Listing'
+        needs: package
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            contents: write
+            actions: write
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+              with:
+                  python-version: '3.11'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: release-assets
+                  path: dist/release
+            - name: Publish the verified assets
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+              run: python -B tools/publish_release.py publish --tag "$RELEASE_TAG" --assets dist/release --revision "$GITHUB_SHA"

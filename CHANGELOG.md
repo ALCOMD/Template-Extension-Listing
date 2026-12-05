@@ -5,9 +5,14 @@ It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Se
 
 ## [Unreleased]
 
+### Added
+
+- Build, check, and preview the starter extension or your own release assets through GitHub Actions. A matching stable version tag publishes the verified assets and refreshes the installation directory.
+
 ### Fixed
 
 - Resolve namespaced stylesheet paths when collecting third-party license notices on Linux.
+- Start Pages builds from the default branch after a release so the deployment honors default-branch protection.
 
 ## [1.0.0] - 2026-12-05
 

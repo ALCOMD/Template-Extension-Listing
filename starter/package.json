@@ -1,0 +1,20 @@
+{
+    "schema": 1,
+    "id": "dev.example.extension",
+    "name": "Example Extension",
+    "version": "0.1.0",
+    "api": 1,
+    "publisher_name": "Example Studio",
+    "license": "AGPL-3.0-only",
+    "entrypoints": {
+        "component": "component/extension.wasm"
+    },
+    "interfaces": {
+        "required": [],
+        "optional": []
+    },
+    "permissions": {
+        "required": [],
+        "optional": []
+    }
+}
