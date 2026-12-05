@@ -42,14 +42,14 @@ const result = await build({
 });
 
 const packageDirectories = new Set();
-for (const path of Object.keys(result.metafile.inputs)) {
+for (const input of Object.keys(result.metafile.inputs)) {
+    const path = input.replace(/^alcomd-raw:/, '').replaceAll('\\', '/');
     const directory = path.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)/)?.[1];
-    if (directory) packageDirectories.add(directory);
+    if (directory) packageDirectories.add(resolve(root, directory));
 }
 
 const notices = [await readFile(join(root, 'vendor/alcomd/SOURCE.md'), 'utf8')];
-for (const directory of [...packageDirectories].sort()) {
-    const path = join(root, directory);
+for (const path of [...packageDirectories].sort()) {
     const { name, version } = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'));
     const files = (await readdir(path)).filter(file => /^(?:licen[sc]e|notice|copyrightnotice)(?:\.(?:md|txt))?$/i.test(file));
     // This release omits the repository license from its npm tarball.

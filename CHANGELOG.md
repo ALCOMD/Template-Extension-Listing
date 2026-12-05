@@ -5,6 +5,10 @@ It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Se
 
 ## [Unreleased]
 
+### Fixed
+
+- Resolve namespaced stylesheet paths when collecting third-party license notices on Linux.
+
 ## [1.0.0] - 2026-12-05
 
 ### Added
