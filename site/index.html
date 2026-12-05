@@ -6,7 +6,7 @@
     <meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="light dark">
     <script src="preferences.js"></script>
-    <title>$listing_name</title>
+    <title lang="">$listing_name</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="material-theme.css">
     <link rel="stylesheet" href="desktop-list.css">
@@ -17,8 +17,8 @@
     <main class="listing">
         <header class="listing-header">
             $asset_banner
-            <h1 id="listing-title" class="md-typescale-headline-large">$listing_name</h1>
-            <p id="listing-description" class="listing-description">$listing_description</p>
+            <h1 id="listing-title" class="md-typescale-headline-large" lang="">$listing_name</h1>
+            <p id="listing-description" class="listing-description" lang="">$listing_description</p>
             <p class="listing-publisher">Published by <span id="publisher-name">$publisher</span></p>
         </header>
 
@@ -79,16 +79,25 @@
             <div id="extension-directory"></div>
             <noscript>
                 <p>Install an extension in ALCOMD</p>
-                <ul>$noscript_install_links</ul>
+                <ul lang="">$noscript_install_links</ul>
             </noscript>
+            <md-menu id="extension-menu" positioning="fixed" anchor-corner="end-end" menu-corner="start-end">
+                <md-menu-item id="menu-install-extension" type="link" hidden disabled>
+                    <div slot="headline" data-i18n="Install">Install</div>
+                </md-menu-item>
+                <md-menu-item id="download-extension" type="link" target="_blank">
+                    <md-icon slot="start"><svg aria-hidden="true"><use href="#icon-download"></use></svg></md-icon>
+                    <div slot="headline" data-i18n="Download extension">Download extension</div>
+                </md-menu-item>
+            </md-menu>
         </section>
     </main>
 
-    <md-dialog id="extension-details">
+    <md-dialog id="extension-details" class="listing-dialog">
         <div slot="content" class="details-content">
             <header class="details-header">
                 <div>
-                    <h2 id="details-title" class="md-typescale-headline-small"></h2>
+                    <h2 id="details-title" class="md-typescale-headline-small" lang=""></h2>
                     <div class="details-identity"><code id="details-id"></code><span id="details-version"></span></div>
                 </div>
                 <md-icon-button data-close aria-label="Close" title="Close" data-i18n-label="Close" autofocus>
@@ -97,11 +106,16 @@
             </header>
             <section id="details-information" class="details-information">
                 <h3 data-i18n="Extension information">Extension information</h3>
-                <p id="details-description"></p>
+                <p id="details-description" lang=""></p>
             </section>
-            <dl class="details-publisher">
-                <div><dt data-i18n="Publisher">Publisher</dt><dd id="details-publisher"></dd></div>
-            </dl>
+            <section class="details-information">
+                <h3 data-i18n="Publisher">Publisher</h3>
+                <p id="details-publisher" lang=""></p>
+            </section>
+            <section id="details-license-section" class="details-information">
+                <h3 data-i18n="License">License</h3>
+                <p id="details-license"></p>
+            </section>
             <section class="details-source">
                 <h3 data-i18n="Extension source URL">Extension source URL</h3>
                 <div class="details-source-controls">
@@ -115,13 +129,6 @@
             </section>
         </div>
     </md-dialog>
-
-    <md-menu id="extension-menu" positioning="fixed" anchor-corner="end-end" menu-corner="start-end">
-        <md-menu-item id="download-extension" type="link">
-            <md-icon slot="start"><svg aria-hidden="true"><use href="#icon-download"></use></svg></md-icon>
-            <div slot="headline" data-i18n="Download extension">Download extension</div>
-        </md-menu-item>
-    </md-menu>
 
     <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
         <symbol id="icon-translate" viewBox="0 -960 960 960"><path d="m583.28-183.37-34.17 87.48q-3.48 9.43-12.06 15.65-8.57 6.22-19.01 6.22-18.15 0-28.34-14.56-10.2-14.55-3.72-31.7l157.61-413.81q4.48-12.67 15.41-20.37 10.93-7.69 24.09-7.69h32.82q12.92 0 23.97 7.69 11.05 7.7 15.53 20.37l157.37 413.33q6.72 17.39-3.6 32.06-10.31 14.68-28.7 14.68-11.2 0-20.01-6.34-8.82-6.34-12.3-16.53l-33.93-86.48H583.28ZM358.7-392.15 183-217.22q-10.43 9.44-23.99 9.82-13.55.38-23.75-10.06-10.43-10.19-10.43-23.87 0-13.67 10.43-23.87L311.2-441.13q-52.68-54.91-87.66-109.65-34.98-54.74-52.26-107.07h75.29q14.56 40.13 41.94 81.18 27.38 41.04 71.66 86.56 45.53-48 83.81-116.18 38.28-68.19 54.56-131.56H66.89q-14.67 0-24.37-9.69-9.69-9.7-9.69-24.37 0-14.68 9.69-24.49 9.7-9.82 24.37-9.82h255.94v-45.69q0-14.68 9.69-24.49 9.7-9.82 24.37-9.82 14.68 0 24.49 9.82 9.82 9.81 9.82 24.49v45.69h255.69q14.68 0 24.49 9.82 9.82 9.81 9.82 24.49 0 14.67-9.82 24.37-9.81 9.69-24.49 9.69h-76.3q-17.24 77.05-62.1 158.43-44.86 81.38-100.82 139.05l93.4 95.15-27.11 72.33L358.7-392.15Zm248.21 145.41h183.7l-91.85-243.22-91.85 243.22Z"/></symbol>

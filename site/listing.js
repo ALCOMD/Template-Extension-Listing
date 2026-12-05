@@ -8,6 +8,7 @@ const details = document.querySelector('#extension-details');
 const detailsSource = document.querySelector('#details-source');
 const detailsStatus = document.querySelector('#details-status');
 const menu = document.querySelector('#extension-menu');
+const menuInstall = document.querySelector('#menu-install-extension');
 const download = document.querySelector('#download-extension');
 const directory = createRoot(document.querySelector('#extension-directory'));
 const regionSubtag = /^([a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})(-[a-z]{4})?-(?:[a-z]{2}|[0-9]{3})(?=-|$)/;
@@ -52,6 +53,8 @@ function renderDetails(extension) {
     setText(details, '#details-id', extension.id);
     setText(details, '#details-version', `v${extension.version}`);
     setText(details, '#details-publisher', extension.publisher);
+    setText(details, '#details-license', extension.license);
+    details.querySelector('#details-license-section').hidden = !extension.license;
     detailsSource.value = extension.sourceUrl;
 }
 
@@ -71,6 +74,11 @@ function rowIcon(name) {
 
 function showActions(anchor, extension) {
     menu.anchorElement?.setAttribute('aria-expanded', 'false');
+    const rowInstall = anchor.parentElement.querySelector('.install-extension');
+    const rowInstallVisible = rowInstall.getClientRects().length > 0;
+    menuInstall.hidden = rowInstallVisible;
+    menuInstall.disabled = rowInstallVisible;
+    menuInstall.href = extension.installUrl;
     download.href = extension.downloadUrl;
     menu.anchorElement = anchor;
     anchor.setAttribute('aria-expanded', 'true');
@@ -86,8 +94,8 @@ function extensionRow(extension) {
         className: 'extension-row',
         cells: [
             createElement('div', { className: 'extension-summary' },
-                createElement('strong', { className: 'extension-name' }, name),
-                createElement('p', { className: 'extension-description', hidden: !description }, description),
+                createElement('strong', { className: 'extension-name', lang: '' }, name),
+                createElement('p', { className: 'extension-description', lang: '', hidden: !description }, description),
                 createElement('code', { className: 'extension-id' }, extension.id)),
             createElement('div', null,
                 createElement('md-filled-button', {
@@ -95,11 +103,12 @@ function extensionRow(extension) {
                 }, t('Install')),
                 createElement('md-icon-button', {
                     className: 'show-details', title: t('Extension details'), 'aria-label': t('Details for {name}', values),
-                    onClick: () => showDetails(extension),
+                    'aria-haspopup': 'dialog', 'aria-controls': 'extension-details', onClick: () => showDetails(extension),
                 }, rowIcon('info')),
                 createElement('md-icon-button', {
                     className: 'show-menu', title: t('More actions for {name}', values), 'aria-label': t('More actions for {name}', values),
-                    'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: event => showActions(event.currentTarget, extension),
+                    'aria-haspopup': 'menu', 'aria-controls': 'extension-menu', 'aria-expanded': 'false',
+                    onClick: event => showActions(event.currentTarget, extension),
                 }, rowIcon('more'))),
         ],
     };
@@ -111,8 +120,8 @@ function renderDirectory() {
     if (menu.open) menu.close();
     const query = search.value.trim().toLowerCase();
     const columns = [
-        { key: 'name', header: t('Name') },
-        { key: 'actions', header: createElement('span', { className: 'visually-hidden' }, t('Actions')), className: 'extension-actions', width: '13.75rem' },
+        { key: 'name', header: t('Name'), className: 'extension-name-cell' },
+        { key: 'actions', header: createElement('span', { className: 'visually-hidden' }, t('Actions')), className: 'extension-actions', width: 'var(--extension-actions-width)' },
     ];
     const rows = listing.extensions.filter(extension =>
         [localizedText(extension, 'displayName'), extension.displayName, extension.id]

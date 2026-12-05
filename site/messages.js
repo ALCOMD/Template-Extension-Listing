@@ -20,6 +20,7 @@ const messages = {
     'More actions for {name}': { 'zh-CN': '{name} 的更多操作', 'ja-JP': '{name} のその他の操作' },
     'Extension information': { 'zh-CN': '扩展信息', 'ja-JP': '拡張機能情報' },
     Publisher: { 'zh-CN': '发布者', 'ja-JP': '発行元' },
+    License: { 'zh-CN': '许可证', 'ja-JP': 'ライセンス' },
     'Extension source URL': { 'zh-CN': '扩展源地址', 'ja-JP': '拡張ソースの URL' },
     Copy: { 'zh-CN': '复制', 'ja-JP': 'コピー' },
     'Copy URL': { 'zh-CN': '复制地址', 'ja-JP': 'URL をコピー' },
