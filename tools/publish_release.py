@@ -56,14 +56,16 @@ def verify_assets(tag, directory):
     checksums = assets[CHECKSUMS].read_text(encoding="ascii").splitlines()
     if sorted(checksums) != sorted(f"{digests[name]}  {name}" for name in (archive, manifest)):
         raise ValueError("SHA256SUMS.txt must cover the archive and manifest exactly.")
-    package_json = assets[manifest].read_bytes()
-    identity = manifest_for(tag, package_json)
+    display_name = manifest_for(tag, assets[manifest].read_bytes())["displayName"]
     with ZipFile(assets[archive]) as package:
-        if package.namelist().count("package.json") != 1 or package.read("package.json") != package_json:
+        if package.namelist().count("package.json") != 1:
             raise ValueError("The archive must contain the same root package.json as the standalone manifest.")
+        with package.open("package.json") as embedded_manifest:
+            if hashlib.file_digest(embedded_manifest, "sha256").hexdigest() != digests[manifest]:
+                raise ValueError("The archive must contain the same root package.json as the standalone manifest.")
         if package.testzip() is not None:
             raise ValueError("The archive contains a corrupt entry.")
-    return identity["displayName"], assets, digests
+    return display_name, assets, digests
 
 
 def gh(*args):

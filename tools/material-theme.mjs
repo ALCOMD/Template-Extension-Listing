@@ -10,18 +10,18 @@ const variants = new Set([
 async function readListingTheme(directory) {
     let source;
     try {
-        source = await readFile(join(directory, 'listing-data.js'), 'utf8');
+        source = await readFile(join(directory, 'app.js'), 'utf8');
     } catch (error) {
         if (error.code === 'ENOENT') return undefined;
         throw error;
     }
-    const moduleData = source.trim().match(/^export default ([\s\S]+);$/u);
+    const moduleData = source.split('\n', 1)[0].trimEnd().match(/^const listing = JSON\.parse\((.+)\);$/u);
     if (!moduleData) {
-        throw new Error('listing-data.js must export a JSON object');
+        throw new Error('app.js must begin with the listing data');
     }
-    const listing = JSON.parse(moduleData[1]);
+    const listing = JSON.parse(JSON.parse(moduleData[1]));
     if (listing === null || typeof listing !== 'object' || Array.isArray(listing)) {
-        throw new Error('listing-data.js must export a JSON object');
+        throw new Error('app.js must begin with the listing data');
     }
     return listing.theme;
 }

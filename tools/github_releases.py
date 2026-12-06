@@ -1,6 +1,8 @@
 """Discover public extension archives from GitHub.com Releases."""
 
+from contextlib import contextmanager
 import hashlib
+from tempfile import TemporaryFile
 from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -32,6 +34,22 @@ def fetch(opener, url, limit, headers=None):
     return body
 
 
+@contextmanager
+def fetch_archive(opener, url):
+    with TemporaryFile() as archive:
+        size = 0
+        digest = hashlib.sha256()
+        with opener.open(Request(url), timeout=45) as response:
+            while chunk := response.read(min(1024**2, MAX_ARCHIVE_BYTES - size + 1)):
+                size += len(chunk)
+                if size > MAX_ARCHIVE_BYTES:
+                    raise ValueError('GitHub response exceeds its maximum size')
+                digest.update(chunk)
+                archive.write(chunk)
+        archive.seek(0)
+        yield archive, size, digest.hexdigest()
+
+
 def explicit_assets(urls):
     direct = build_opener(NoRedirect())
     github = build_opener(GitHubAssetRedirect())
@@ -39,9 +57,13 @@ def explicit_assets(urls):
         target = urlsplit(url)
         path = target.path.split('/')
         if target.netloc == 'github.com' and len(path) == 7 and path[3:5] == ['releases', 'download']:
-            yield unquote(path[5], errors='strict'), url, fetch(github, url, MAX_ARCHIVE_BYTES)
+            tag = unquote(path[5], errors='strict')
+            opener = github
         else:
-            yield None, url, fetch(direct, url, MAX_ARCHIVE_BYTES)
+            tag = None
+            opener = direct
+        with fetch_archive(opener, url) as (archive, _, _):
+            yield tag, url, archive
 
 
 def github_assets(repository, max_versions, token=None):
@@ -81,11 +103,11 @@ def github_assets(repository, max_versions, token=None):
             ):
                 raise ValueError(f'release {tag!r} has an unexpected download URL')
             # The Release URL must work anonymously, just as it will when read by ALCOMD.
-            raw = fetch(download, url, MAX_ARCHIVE_BYTES)
             reported = asset.get('digest')
-            if len(raw) != asset['size'] or (reported and reported != 'sha256:' + hashlib.sha256(raw).hexdigest()):
-                raise ValueError(f'release {tag!r} bytes differ from the GitHub asset metadata')
-            yield tag, url, raw
+            with fetch_archive(download, url) as (archive, size, digest):
+                if size != asset['size'] or (reported and reported != 'sha256:' + digest):
+                    raise ValueError(f'release {tag!r} bytes differ from the GitHub asset metadata')
+                yield tag, url, archive
         if len(releases) < 100:
             return
     raise ValueError('too many GitHub Release pages to build this extension listing')

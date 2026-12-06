@@ -1,5 +1,4 @@
 import { createElement, createRoot, DesktopList, flushSync } from './material.js';
-import listing from './listing-data.js';
 import { createTranslator, resolveLocale } from './messages.js';
 
 const toolbar = document.querySelector('#listing-toolbar');
@@ -43,6 +42,39 @@ function localizedText(record, key) {
     return fallback?.text ?? record[key];
 }
 
+function externalUrl(value) {
+    if (!value || /[\u0000-\u0020\u007f\\]/u.test(value)) return '';
+    try {
+        const url = new URL(value);
+        return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : '';
+    } catch {
+        return '';
+    }
+}
+
+function renderOptionalLink(selector, text, href) {
+    const section = details.querySelector(selector);
+    const label = section.querySelector('span');
+    const anchor = section.querySelector('a');
+    section.hidden = !text;
+    label.hidden = Boolean(href);
+    label.textContent = text;
+    anchor.hidden = !href;
+    anchor.textContent = text;
+    if (href) anchor.href = href;
+    else anchor.removeAttribute('href');
+}
+
+function renderDetailsList(selector, values) {
+    const section = details.querySelector(selector);
+    section.querySelector('ul').replaceChildren(...values.map(value => {
+        const item = document.createElement('li');
+        item.textContent = value;
+        return item;
+    }));
+    section.hidden = values.length === 0;
+}
+
 function renderDetails(extension) {
     const name = localizedText(extension, 'displayName');
     const description = localizedText(extension, 'description');
@@ -52,9 +84,10 @@ function renderDetails(extension) {
     details.querySelector('#details-information').hidden = !description;
     setText(details, '#details-id', extension.id);
     setText(details, '#details-version', `v${extension.version}`);
-    setText(details, '#details-publisher', extension.publisher);
-    setText(details, '#details-license', extension.license);
-    details.querySelector('#details-license-section').hidden = !extension.license;
+    renderOptionalLink('#details-author', extension.author.name, externalUrl(extension.author.url));
+    renderDetailsList('#details-keywords', extension.keywords ?? []);
+    const licenseUrl = externalUrl(extension.licensesUrl);
+    renderOptionalLink('#details-license', extension.license || (licenseUrl ? t('View license') : ''), licenseUrl);
     detailsSource.value = extension.sourceUrl;
 }
 
@@ -72,13 +105,14 @@ function rowIcon(name) {
         createElement('use', { href: `#icon-${name}` })));
 }
 
-function showActions(anchor, extension) {
+function showActions(anchor, extension, installLabel) {
     menu.anchorElement?.setAttribute('aria-expanded', 'false');
     const rowInstall = anchor.parentElement.querySelector('.install-extension');
     const rowInstallVisible = rowInstall.getClientRects().length > 0;
     menuInstall.hidden = rowInstallVisible;
     menuInstall.disabled = rowInstallVisible;
-    menuInstall.href = extension.installUrl;
+    menuInstall.href = rowInstallVisible ? '' : extension.installUrl;
+    menuInstall.ariaLabel = installLabel;
     download.href = extension.downloadUrl;
     menu.anchorElement = anchor;
     anchor.setAttribute('aria-expanded', 'true');
@@ -89,6 +123,7 @@ function extensionRow(extension) {
     const name = localizedText(extension, 'displayName');
     const description = localizedText(extension, 'description');
     const values = { name };
+    const installLabel = t('Install {name} in ALCOMD', values);
     return {
         key: extension.id,
         className: 'extension-row',
@@ -99,16 +134,16 @@ function extensionRow(extension) {
                 createElement('code', { className: 'extension-id' }, extension.id)),
             createElement('div', null,
                 createElement('md-filled-button', {
-                    className: 'install-extension', href: extension.installUrl, 'aria-label': t('Install {name} in ALCOMD', values),
+                    className: 'install-extension', href: extension.installUrl, 'aria-label': installLabel,
                 }, t('Install')),
                 createElement('md-icon-button', {
-                    className: 'show-details', title: t('Extension details'), 'aria-label': t('Details for {name}', values),
+                    className: 'show-details', title: t('Extension information'), 'aria-label': t('Details for {name}', values),
                     'aria-haspopup': 'dialog', 'aria-controls': 'extension-details', onClick: () => showDetails(extension),
                 }, rowIcon('info')),
                 createElement('md-icon-button', {
                     className: 'show-menu', title: t('More actions for {name}', values), 'aria-label': t('More actions for {name}', values),
                     'aria-haspopup': 'menu', 'aria-controls': 'extension-menu', 'aria-expanded': 'false',
-                    onClick: event => showActions(event.currentTarget, extension),
+                    onClick: event => showActions(event.currentTarget, extension, installLabel),
                 }, rowIcon('more'))),
         ],
     };

@@ -15,7 +15,7 @@
     },
     "version": "0.1.0",
     "api": 1,
-    "publisher_name": "Example Studio",
+    "author": {"name": "Example Studio", "email": "author@example.com"},
     "license": "AGPL-3.0-only",
     "entrypoints": {
         "component": "component/extension.wasm"

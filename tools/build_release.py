@@ -6,30 +6,48 @@ from tempfile import TemporaryDirectory
 
 from demos.build import load_component, write_archive
 from tools.publish_release import CHECKSUMS, sha256, version_for
-from tools.release_package import FILE_LIMITS, MANIFEST, MAX_FILE_BYTES, semver_order, strict_json, validate_id, verify
+from tools.release_package import (
+    LICENSE, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES, semver_order, strict_json, validate_id, verify,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def bounded_bytes(path, limit):
-    with path.open('rb') as stream:
-        raw = stream.read(limit + 1)
-    if len(raw) > limit:
-        raise ValueError(f'{path.name} exceeds its size limit')
-    return raw
+def entry_size(path):
+    size = path.stat().st_size
+    if size > MAX_ENTRY_BYTES:
+        raise ValueError(f'{path.name} exceeds the package entry size limit')
+    return size
 
 
 def build_release(tag, output, manifest_path, component_path):
     version = version_for(tag)
     semver_order(version)
-    manifest = bounded_bytes(manifest_path, FILE_LIMITS[MANIFEST])
+    manifest_size = entry_size(manifest_path)
+    with manifest_path.open('rb') as stream:
+        manifest = stream.read(manifest_size + 1)
+    if len(manifest) != manifest_size:
+        raise ValueError('package.json changed size during packaging')
     metadata = strict_json(manifest.decode('utf-8'))
     if not isinstance(metadata, dict) or metadata.get('version') != version:
         raise ValueError('the package.json version must match the release tag')
     extension_id = validate_id(metadata.get('id'))
-    component = bounded_bytes(component_path, MAX_FILE_BYTES) if component_path else load_component()
-    if not component.startswith(b'\x00asm\x0d\x00\x01\x00'):
+    del metadata
+    license_path = manifest_path.with_name(LICENSE)
+    license_content = (license_path, entry_size(license_path)) if license_path.is_file() else None
+    if component_path:
+        component_size = entry_size(component_path)
+        component = (component_path, component_size)
+        with component_path.open('rb') as stream:
+            header = stream.read(8)
+    else:
+        component = load_component()
+        component_size = len(component)
+        header = component[:8]
+    if manifest_size + component_size + (license_content[1] if license_content else 0) > MAX_TOTAL_BYTES:
+        raise ValueError('archive decompressed size exceeds the package limits')
+    if header != b'\x00asm\x0d\x00\x01\x00':
         raise ValueError('expected a WebAssembly component')
     if output.exists() or output.is_symlink():
         raise ValueError('release asset directory already exists')
@@ -40,10 +58,12 @@ def build_release(tag, output, manifest_path, component_path):
         release = Path(staging) / 'release'
         release.mkdir()
         archive = release / f'{stem}.alcomdextension'
-        write_archive(archive, manifest, component)
-        verify(archive.read_bytes())
+        write_archive(archive, manifest, component, license_content, max_archive_bytes=MAX_ARCHIVE_BYTES)
         manifest_asset = release / f'{stem}.package.json'
         manifest_asset.write_bytes(manifest)
+        del manifest
+        with archive.open('rb') as source:
+            verify(source)
         checksums = ''.join(
             f'{sha256(asset)}  {asset.name}\n'
             for asset in (archive, manifest_asset)

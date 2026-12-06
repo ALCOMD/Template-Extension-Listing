@@ -7,13 +7,16 @@ import json
 import re
 import stat
 import unicodedata
+from urllib.parse import urlsplit
 import zipfile
 
 
-MAX_ARCHIVE_BYTES = 64 * 1024**2
-MAX_FILE_BYTES = 32 * 1024**2
-MAX_TOTAL_BYTES = 128 * 1024**2
+MAX_ARCHIVE_BYTES = 1024**3
+MAX_ENTRY_BYTES = 1024**3
+MAX_TOTAL_BYTES = 4 * 1024**3
+MAX_EXPANSION_RATIO = 1000
 MANIFEST = 'package.json'
+LICENSE = 'LICENSE.md'
 COMPONENT = 'component/extension.wasm'
 REQUIRED = {MANIFEST, COMPONENT}
 ID = re.compile(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+')
@@ -30,13 +33,12 @@ LANGUAGE_TAG = re.compile(
     r'(?:-x(?:-[a-z0-9]{1,8})+)?',
     re.ASCII | re.IGNORECASE,
 )
-FILE_LIMITS = {MANIFEST: 65536}
 REQUIRED_MANIFEST = {
-    'schema', 'id', 'displayName', 'version', 'api', 'publisher_name', 'license',
+    'schema', 'id', 'displayName', 'version', 'api', 'author',
     'entrypoints', 'interfaces', 'permissions',
 }
 OPTIONAL_MANIFEST = {
-    'description', 'localizations', 'resources', 'installation_terms', 'local_ipc_targets', 'cli', 'mcp', 'ui',
+    'license', 'licensesUrl', 'keywords', 'description', 'localizations', 'resources', 'installation_terms', 'local_ipc_targets', 'cli', 'mcp', 'ui',
 }
 
 
@@ -44,8 +46,10 @@ OPTIONAL_MANIFEST = {
 class Package:
     extension_id: str
     display_name: str
-    publisher: str
-    license: str
+    author: dict[str, str]
+    license: str | None
+    licenses_url: str | None
+    keywords: list[str]
     version: str
     api: int
     archive_sha256: str
@@ -147,14 +151,19 @@ def path_name(raw):
     return name
 
 
-def read_zip(raw):
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+def read_zip(source, size):
+    with zipfile.ZipFile(source) as archive:
         entries = archive.infolist()
-        eocd_offset = len(raw) - len(archive.comment) - 22
-        if eocd_offset < 0 or raw[eocd_offset:eocd_offset + 4] != b'PK\x05\x06':
+        eocd_offset = size - len(archive.comment) - 22
+        if eocd_offset < 0:
             raise ValueError('ZIP end record must end at the archive boundary')
-        if raw[eocd_offset - 20:eocd_offset - 16] == b'PK\x06\x07':
-            raise ValueError('ZIP64 archives are unsupported')
+        source.seek(eocd_offset)
+        if source.read(4) != b'PK\x05\x06':
+            raise ValueError('ZIP end record must end at the archive boundary')
+        if eocd_offset >= 20:
+            source.seek(eocd_offset - 20)
+            if source.read(4) == b'PK\x06\x07':
+                raise ValueError('ZIP64 archives are unsupported')
         if not 1 <= len(entries) <= 1024:
             raise ValueError('archive must contain 1 to 1024 entries')
         by_name = {}
@@ -178,12 +187,13 @@ def read_zip(raw):
                     raise ValueError('invalid archive directory')
                 directories.add(alias)
                 continue
-            if name not in REQUIRED and not name.startswith('component/'):
+            if name != LICENSE and name not in REQUIRED and not name.startswith('component/'):
                 raise ValueError('unexpected archive root')
             total += entry.file_size
-            if entry.file_size > FILE_LIMITS.get(name, MAX_FILE_BYTES) or total > MAX_TOTAL_BYTES:
+            if entry.file_size > MAX_ENTRY_BYTES or total > MAX_TOTAL_BYTES:
                 raise ValueError('archive decompressed size exceeds the package limits')
-            if entry.file_size > max(1, entry.compress_size) * 100:
+            if entry.file_size and (not entry.compress_size
+                                    or entry.file_size > entry.compress_size * MAX_EXPANSION_RATIO):
                 raise ValueError('archive entry exceeds the expansion limit')
             by_name[name] = entry
         if not REQUIRED.issubset(by_name):
@@ -201,13 +211,54 @@ def read_zip(raw):
         manifest = strict_json(archive.read(by_name[MANIFEST]).decode('utf-8'))
         if not isinstance(manifest, dict):
             raise ValueError('extension manifest must be a JSON object')
-        return manifest
+        return manifest, LICENSE in by_name
 
 
-def verify(raw):
-    if not 0 < len(raw) <= MAX_ARCHIVE_BYTES:
-        raise ValueError('archive is empty or exceeds 64 MiB')
-    manifest = read_zip(raw)
+def metadata_text(value, label):
+    if (not isinstance(value, str) or not value.strip()
+            or any(unicodedata.category(char) == 'Cc' for char in value)):
+        raise ValueError(f'{label} must be nonblank text without control characters')
+    return value
+
+
+def metadata_url(value, label):
+    message = f'{label} must be an absolute HTTP(S) URL without credentials'
+    if (not isinstance(value, str) or '\\' in value
+            or any(char.isspace() or unicodedata.category(char) == 'Cc' for char in value)):
+        raise ValueError(message)
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        _ = url.port
+    except ValueError as error:
+        raise ValueError(message) from error
+    if url.scheme not in {'http', 'https'} or not host or '@' in url.netloc:
+        raise ValueError(message)
+    return value
+
+
+def read_author(value):
+    if (not isinstance(value, dict) or not {'name', 'email'} <= value.keys()
+            or value.keys() - {'name', 'url', 'email'}):
+        raise ValueError('package.json.author must contain name and email, and may contain url')
+    author = {
+        'name': display_name(value['name'], 'package.json.author.name'),
+        'email': metadata_text(value['email'], 'package.json.author.email'),
+    }
+    if 'url' in value:
+        author['url'] = metadata_url(value['url'], 'package.json.author.url')
+    return author
+
+
+def verify(source):
+    """Read a ZIP from bytes or a seekable binary stream."""
+    if isinstance(source, bytes):
+        source = io.BytesIO(source)
+    source.seek(0, io.SEEK_END)
+    size = source.tell()
+    if not 0 < size <= MAX_ARCHIVE_BYTES:
+        raise ValueError('archive is empty or exceeds the compressed size limit')
+    manifest, has_license_file = read_zip(source, size)
     missing = REQUIRED_MANIFEST - manifest.keys()
     if missing:
         raise ValueError(f'extension manifest is missing required fields: {", ".join(sorted(missing))}')
@@ -228,12 +279,29 @@ def verify(raw):
     name = display_name(manifest['displayName'], 'package.json.displayName')
     description = description_text(manifest['description'], 'package.json.description') if 'description' in manifest else None
     localizations = read_localizations(manifest.get('localizations', {}), 'package.json.localizations', 'displayName')
-    publisher = manifest.get('publisher_name')
-    license_name = manifest['license']
+    author = read_author(manifest['author'])
+    licenses_url = metadata_url(manifest['licensesUrl'], 'package.json.licensesUrl') if 'licensesUrl' in manifest else None
+    keywords = manifest.get('keywords', [])
+    if not isinstance(keywords, list):
+        raise ValueError('package.json.keywords must be an array')
+    keywords = [metadata_text(keyword, 'package.json.keywords item') for keyword in keywords]
+    license_name = metadata_text(manifest['license'], 'package.json.license') if 'license' in manifest else None
+    if license_name is None and not has_license_file:
+        raise ValueError('include package.json.license or a root LICENSE.md file')
     if type(manifest.get('schema')) is not int or manifest['schema'] != 1 or type(api) is not int or not 1 <= api <= 2**32 - 1:
         raise ValueError('invalid extension manifest schema or API major')
-    if not isinstance(publisher, str) or not publisher.strip() or len(publisher) > 120:
-        raise ValueError('invalid publisher display name')
-    if not isinstance(license_name, str) or not license_name.strip():
-        raise ValueError('invalid extension license')
-    return Package(extension_id, name, publisher, license_name, version, api, hashlib.sha256(raw).hexdigest(), description, localizations)
+    source.seek(0)
+    digest = hashlib.sha256()
+    remaining = size
+    while remaining:
+        chunk = source.read(min(remaining, 1024**2))
+        if not chunk:
+            raise ValueError('archive changed size during verification')
+        digest.update(chunk)
+        remaining -= len(chunk)
+    if source.read(1):
+        raise ValueError('archive changed size during verification')
+    return Package(
+        extension_id, name, author, license_name, licenses_url, keywords, version, api,
+        digest.hexdigest(), description, localizations,
+    )

@@ -6,12 +6,14 @@ Publish a Material 3 directory for one or more ALCOMD extensions. Each row repre
 
 ## Set up a listing
 
-1. Use **Use this template** to create a repository, then edit `source.json`. Set the listing name, description, `author.name`, and the public HTTPS site root in `siteUrl`. You can set `author.url` and add a relative `bannerUrl` for a 5:1 PNG, JPEG, or WebP file. Set `infoLink.url` and `infoLink.text` for an optional toolbar link. GitHub addresses use the GitHub icon. Other addresses use the Material website icon. The text becomes the tooltip and accessible name.
+1. Use **Use this template** to create a repository, then edit `source.json`. Set the listing name, description, `author.name`, and the public HTTPS site root in `siteUrl`. You can set `author.url` to an HTTP or HTTPS homepage and `author.email` for the publisher tooltip. Set `infoLink.url` and `infoLink.text` for an optional toolbar link. GitHub addresses use the GitHub icon. Other addresses use the Material website icon. The text becomes the tooltip and accessible name.
 2. Add an entry in `extensions` for each extension ID. Each row installs from its own source URL, which the details dialog also shows for manual installation. Use `releaseRepository` to discover GitHub Releases from another repository, or list exact archive URLs in `releases` to select particular published versions. Use direct HTTPS URLs for archives outside GitHub Releases.
 3. To publish to GitHub Pages, select **GitHub Actions** as the publishing source and set the repository variable `ALCOMD_PUBLISH_PAGES` to `true`. For another HTTPS host, use the generated site artifact.
 4. Publish an extension with the workflow below, or run **Build extension listing** from the default branch to refresh an existing listing. The workflow also refreshes after ordinary GitHub Release changes in this repository. If an extension is published in another repository, run the listing workflow manually.
 
 The build validates extension archives, checks extension IDs and release versions, and writes one ALCOMD v1 source document per extension. Each version records its archive's SHA-256 and the display metadata from its own `package.json`. The published site contains the Material Web bundle and its license notices. It loads its UI and data from the same host.
+
+The build combines the directory data and website behavior into `app.js` and publishes the same directory data as the root `index.json`. It displays the highest stable version, or the highest prerelease when an extension has no stable version. Each extension's install source is published at `<extension-id>/index.json`. The build fails with the affected extension ID if it cannot be used as a directory name or conflicts with a site path.
 
 ## Customize the colors
 
@@ -28,9 +30,26 @@ Set optional `theme.color` to a six-digit hex color and `theme.variant` to an AL
 
 The variants are `vibrant`, `tonal-spot`, `fidelity`, `monochrome`, `neutral`, `expressive`, `content`, `rainbow`, and `fruit-salad`. Put these fields in `source.json` before building the site.
 
+### Banner and favicon
+
+Both images are optional. Declare them in `source.json`.
+
+```json
+{
+    "bannerUrl": "assets/banner.png",
+    "bannerDarkUrl": "assets/banner-dark.png",
+    "faviconUrl": "assets/favicon.png",
+    "faviconDarkUrl": "assets/favicon-dark.png"
+}
+```
+
+Without a dark image, the corresponding default image is used in both modes. Each dark image requires its default field. Both images follow the page’s Light, Dark, or System appearance setting. The banner keeps the same 5:1 area in every mode.
+
+Use HTTP(S) URLs or files relative to `source.json`. Local banners support AVIF, GIF, JPEG, PNG, and WebP. Local favicons support ICO and PNG. Each local file can be up to 8 MiB and is copied to the published site.
+
 ## Publish an extension
 
-The included starter is a no-op extension with a working WebAssembly lifecycle component. Its manifest is `starter/package.json`. The repository's root `package.json` configures the listing's Node.js build.
+The included starter is a no-op extension with a working WebAssembly lifecycle component. Its manifest is `starter/package.json`. The repository's root `package.json` configures the listing's Node.js build. The manifest requires `author.name` and `author.email` and supports optional `author.url`, `licensesUrl`, and `keywords`. Declare `license` in the manifest or place a `LICENSE.md` file beside it. The starter builder includes that file at the archive root. The extension ZIP follows ALCOMD's VPM emergency ceilings of 1 GiB for the archive, 1 GiB per file, 4 GiB total uncompressed, and a 1,000× expansion ratio per entry.
 
 1. Update the starter manifest and match its extension ID in `source.json`. To publish your own code, adapt the repository-local build step in [the release workflow](.github/workflows/release.yml). Build your WebAssembly component first, then pass its path to `tools.build_release` with `--component`, or run your own packager to generate the same three assets in `dist/release`. If you move the manifest, pass its path with `--manifest` and update the workflow's version check.
 2. Run **Publish extension release** manually in Actions and enter the version in the manifest, such as `0.1.0`. The preview uses read-only repository access and uploads only the `release-assets` workflow artifact, which contains the archive, its identical standalone JSON manifest, and `SHA256SUMS.txt`.
@@ -121,4 +140,4 @@ python -B tools/build_listing.py --config dist/demo-inputs/source.json --catalog
 node tools/build-material.mjs dist/demo-site
 ```
 
-The `v1.1.0` example build produces two extension archives, their separately downloadable `package.json` manifests, and a single `SHA256SUMS.txt`. Copy `dist/demo-inputs/public/` into `dist/demo-site/` to reproduce the full site. The template repository publishes this example from its `demo` branch. Its starter extension is available for workflow previews.
+The `v1.0.0` example build produces two extension archives, their separately downloadable `package.json` manifests, and a single `SHA256SUMS.txt`. Copy `dist/demo-inputs/public/` into `dist/demo-site/` to reproduce the full site. The template repository publishes this example from its `demo` branch. Its starter extension is available for workflow previews.

@@ -2,7 +2,6 @@
 
 import argparse
 from dataclasses import dataclass
-import hashlib
 from html import escape
 import json
 import os
@@ -16,16 +15,14 @@ from urllib.parse import quote, urlencode, urlsplit
 import zipfile
 
 from github_releases import explicit_assets, github_assets
-from release_package import (
-    MAX_ARCHIVE_BYTES, path_name, read_localizations, semver_order, strict_json, validate_id, verify,
-)
+from release_package import metadata_text, path_name, read_localizations, semver_order, strict_json, validate_id, verify
+from site_images import IMAGE_FIELDS, image_markup, publish_site_images, read_site_images
 
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_EXTENSIONS = 32
 MAX_VERSIONS = 256
 MAX_INDEX_BYTES = 1024**2
-MAX_BANNER_BYTES = 8 * 1024**2
 REPOSITORY = re.compile(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+')
 
 
@@ -35,9 +32,10 @@ class Listing:
     description: str
     publisher: str
     publisher_url: str | None
+    publisher_email: str | None
     site_url: str
     info_link: dict[str, str] | None
-    banner: Path | None
+    images: dict[str, str | Path]
     localizations: dict[str, dict[str, str]]
     theme: dict[str, object] | None
 
@@ -50,15 +48,7 @@ class Entry:
 
     @property
     def source_path(self):
-        # Use readable URLs unless the name would be impractical on Windows.
-        path = f'sources/{self.id}.json'
-        if len(self.id) <= 128:
-            try:
-                path_name(path)
-                return path
-            except ValueError:
-                pass
-        return f'sources/{hashlib.sha256(self.id.encode()).hexdigest()}.json'
+        return f'{self.id}/index.json'
 
 
 def read_bounded(path, limit):
@@ -105,38 +95,16 @@ def text(value, name, limit, optional=False):
     return value
 
 
-def banner_file(directory, banner):
-    relative = Path(text(banner, 'bannerUrl', 512))
-    resolved_directory = directory.resolve()
-    resolved = (resolved_directory / relative).resolve()
-    if relative.is_absolute() or not resolved.is_relative_to(resolved_directory):
-        raise ValueError('banner must identify a file within the listing configuration directory')
-    if resolved.suffix.lower() not in {'.png', '.webp', '.jpg', '.jpeg'}:
-        raise ValueError('banner must be a PNG, WebP, or JPEG image')
-    return resolved
-
-
-def read_banner(path):
-    raw = read_bounded(path, MAX_BANNER_BYTES)
-    suffix = path.suffix.lower()
-    if suffix == '.png' and raw.startswith(b'\x89PNG\r\n\x1a\n'):
-        return raw
-    if suffix == '.webp' and raw.startswith(b'RIFF') and raw[8:12] == b'WEBP':
-        return raw
-    if suffix in {'.jpg', '.jpeg'} and raw.startswith(b'\xff\xd8\xff'):
-        return raw
-    raise ValueError('banner bytes do not match the declared image format')
-
-
 def load_config(path):
     data = strict_json(read_bounded(path, 256 * 1024).decode('utf-8'))
     fields(data, 'source.json',
            {'name', 'description', 'author', 'siteUrl', 'extensions'},
-           {'bannerUrl', 'infoLink', 'theme', 'localizations'})
+           {'infoLink', 'theme', 'localizations', *IMAGE_FIELDS})
     author = data['author']
-    fields(author, 'author', {'name'}, {'url'})
+    fields(author, 'author', {'name'}, {'url', 'email'})
     if 'url' in author:
-        https_url(author['url'])
+        web_url(author['url'], {'http', 'https'}, allow_fragment=True)
+    publisher_email = metadata_text(author['email'], 'author.email').strip() if 'email' in author else None
     site = https_url(data['siteUrl'])
     if '?' in data['siteUrl'] or not site.path.endswith('/'):
         raise ValueError('siteUrl must be the HTTPS site root ending in / with no query')
@@ -148,12 +116,12 @@ def load_config(path):
     theme = data.get('theme')
     if 'theme' in data:
         fields(theme, 'theme', set(), {'color', 'variant'})
-    banner = banner_file(path.parent, data['bannerUrl']) if 'bannerUrl' in data else None
+    images = read_site_images(data, path.parent)
     settings = Listing(
         text(data['name'], 'name', 120),
         text(data['description'], 'description', 2048, optional=True),
         text(author['name'], 'author.name', 120),
-        author.get('url'), data['siteUrl'], info_link, banner,
+        author.get('url'), publisher_email, data['siteUrl'], info_link, images,
         read_localizations(data.get('localizations', {}), 'source.json.localizations', 'name'), theme,
     )
     extensions = data['extensions']
@@ -164,6 +132,10 @@ def load_config(path):
     for entry in extensions:
         fields(entry, 'extension', {'id'}, {'releaseRepository', 'releases'})
         extension_id = validate_id(entry['id'])
+        try:
+            path_name(extension_id)
+        except ValueError as error:
+            raise ValueError(f'Extension ID {extension_id!r} cannot be used as a directory name') from error
         if extension_id in ids:
             raise ValueError(f'duplicate configured extension ID {extension_id}')
         ids.add(extension_id)
@@ -204,7 +176,12 @@ def catalog_assets(path, entries):
 
 def local_assets(records):
     for tag, url, archive in records:
-        yield tag, url, read_bounded(archive, MAX_ARCHIVE_BYTES)
+        with archive.open('rb') as source:
+            original = os.fstat(source.fileno())
+            yield tag, url, source
+            current = os.fstat(source.fileno())
+            if (current.st_size, current.st_mtime_ns) != (original.st_size, original.st_mtime_ns):
+                raise ValueError(f'{archive.name} changed during verification')
 
 
 def display_metadata(package):
@@ -219,10 +196,10 @@ def display_metadata(package):
 def build_source(entry, assets):
     versions = {}
     urls = set()
-    for tag, url, raw in assets:
+    for tag, url, source in assets:
         try:
             https_url(url)
-            package = verify(raw)
+            package = verify(source)
             if package.extension_id != entry.id or (tag is not None and package.version != tag.removeprefix('v')):
                 raise ValueError('extension ID or version does not match the configured entry and tag')
             if package.version in versions or url in urls:
@@ -234,9 +211,9 @@ def build_source(entry, assets):
     if not versions:
         raise ValueError(f'no published extension archives found for {entry.id}')
     ordered = [versions[key] for key in sorted(versions, key=semver_order, reverse=True)]
-    supported = [candidate for candidate in ordered if candidate[0].api == 1]
-    stable = next((candidate for candidate in supported if semver_order(candidate[0].version)[3]), None)
-    featured, download_url = stable or (supported or ordered)[0]
+    featured, download_url = next(
+        (candidate for candidate in ordered if semver_order(candidate[0].version)[3]), ordered[0],
+    )
     item = {
         'versions': {
             package.version: {
@@ -265,12 +242,16 @@ def make_directory(listing, entries, assets_for):
             'id': entry.id,
             **display_metadata(featured),
             'version': featured.version,
-            'publisher': featured.publisher,
-            'license': featured.license,
+            'author': featured.author,
+            **({'license': featured.license} if featured.license is not None else {}),
             'sourceUrl': source_url,
             'installUrl': 'alcomd://extensions/add?' + urlencode({'url': source_url}, quote_via=quote),
             'downloadUrl': download_url,
         }
+        if featured.licenses_url is not None:
+            record['licensesUrl'] = featured.licenses_url
+        if featured.keywords:
+            record['keywords'] = featured.keywords
         records.append(record)
     directory = {
         'name': listing.name,
@@ -278,9 +259,10 @@ def make_directory(listing, entries, assets_for):
         'publisher': listing.publisher,
         'publisherUrl': listing.publisher_url,
         'infoLink': listing.info_link,
-        'banner': f'assets/banner{listing.banner.suffix.lower()}' if listing.banner else None,
         'extensions': records,
     }
+    if listing.publisher_email is not None:
+        directory['publisherEmail'] = listing.publisher_email
     if listing.localizations:
         directory['localizations'] = listing.localizations
     if listing.theme is not None:
@@ -288,21 +270,23 @@ def make_directory(listing, entries, assets_for):
     return directory, sources
 
 
-def render_page(data, html):
+def render_page(data, html, images=None):
     publisher = escape(data['publisher'])
+    publisher_email = data.get('publisherEmail')
+    publisher_tooltip = f' title="{escape(publisher_email)}"' if publisher_email else ''
     if data['publisherUrl']:
-        publisher = f'<a href="{escape(data["publisherUrl"])}">{publisher}</a>'
+        publisher = f'<a href="{escape(data["publisherUrl"])}"{publisher_tooltip}>{publisher}</a>'
+    elif publisher_tooltip:
+        publisher = f'<span{publisher_tooltip}>{publisher}</span>'
     info_link = data['infoLink'] or {}
     information_url = info_link.get('url', '')
     information_host = urlsplit(information_url).hostname or ''
     information_icon = (
         'github' if information_host == 'github.com' or information_host.endswith('.github.com') else 'website'
     )
-    banner = ''
-    if data['banner']:
-        banner = f'<img class="listing-banner" src="{escape(data["banner"])}" width="900" height="180" alt="">'
     install_links = ''.join(
-        f'<li><a href="{escape(entry["installUrl"])}">{escape(entry["displayName"])}</a></li>'
+        f'<li><a href="{escape(entry["installUrl"])}">{escape(entry["displayName"])}</a>'
+        f' · <a href="{escape(entry["downloadUrl"])}">Download extension</a></li>'
         for entry in data['extensions']
     )
     return Template(html).substitute(
@@ -312,7 +296,7 @@ def render_page(data, html):
         information_url=escape(information_url),
         information_text=escape(info_link.get('text', '')),
         information_icon=information_icon,
-        asset_banner=banner,
+        **image_markup(images or {}),
         noscript_install_links=install_links,
     )
 
@@ -322,23 +306,36 @@ def write_output(output, listing, data, sources, site=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists() or output.is_symlink():
         raise ValueError('output directory already exists; choose a new directory')
+    site_paths = {path.name for path in site.iterdir() if path.name != 'listing.js'} | {
+        '.git', '.github', 'assets', 'releases', 'index.json', 'app.js', 'material.js',
+        'desktop-list.css', 'material-theme.css', 'material-licenses.txt',
+    }
+    occupied = {name.casefold(): name for name in sorted(site_paths)}
+    for source_path in sources:
+        extension_id = Path(source_path).parent.name
+        if extension_id in occupied:
+            raise ValueError(f'Extension ID {extension_id!r} conflicts with site path {occupied[extension_id]!r}')
     with tempfile.TemporaryDirectory(prefix='.extension-listing-', dir=output.parent) as stage:
         staged = Path(stage) / 'site'
-        shutil.copytree(site, staged, ignore=shutil.ignore_patterns('material.js'))
+        shutil.copytree(site, staged, ignore=shutil.ignore_patterns('material.js', 'listing.js'))
+        image_urls = publish_site_images(listing.images, staged)
         page = staged / 'index.html'
-        page.write_text(render_page(data, page.read_text(encoding='utf-8')), encoding='utf-8')
-        # Serialize as a standalone module so all strings, including HTML, stay data.
-        (staged / 'listing-data.js').write_text('export default ' + json.dumps(data, indent=4) + ';\n', encoding='utf-8')
-        (staged / 'sources').mkdir()
+        page.write_text(render_page(data, page.read_text(encoding='utf-8'), image_urls), encoding='utf-8')
+        listing_source = (site / 'listing.js').read_text(encoding='utf-8')
+        listing_data = json.dumps(json.dumps(data, separators=(',', ':')))
+        (staged / 'app.js').write_text(
+            f'const listing = JSON.parse({listing_data});\n\n{listing_source}', encoding='utf-8', newline='\n',
+        )
+        (staged / 'index.json').write_text(
+            json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8', newline='\n',
+        )
         for path, index in sources.items():
             raw = (json.dumps(index, ensure_ascii=False, indent=2) + '\n').encode()
             if len(raw) > MAX_INDEX_BYTES:
                 raise ValueError(f'{path} exceeds the 1 MiB source limit')
-            (staged / path).write_bytes(raw)
-        if listing.banner:
-            target = staged / data['banner']
-            target.parent.mkdir(exist_ok=True)
-            target.write_bytes(read_banner(listing.banner))
+            destination = staged / path
+            destination.parent.mkdir()
+            destination.write_bytes(raw)
         staged.rename(output)
 
 

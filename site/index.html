@@ -5,13 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="light dark">
+    $asset_favicon
     <script src="preferences.js"></script>
     <title lang="">$listing_name</title>
-    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="material-theme.css">
     <link rel="stylesheet" href="desktop-list.css">
     <link rel="stylesheet" href="listing.css">
-    <script type="module" src="listing.js" blocking="render"></script>
+    <script type="module" src="app.js" blocking="render"></script>
 </head>
 <body>
     <main class="listing">
@@ -78,7 +78,6 @@
             </div>
             <div id="extension-directory"></div>
             <noscript>
-                <p>Install an extension in ALCOMD</p>
                 <ul lang="">$noscript_install_links</ul>
             </noscript>
             <md-menu id="extension-menu" positioning="fixed" anchor-corner="end-end" menu-corner="start-end">
@@ -108,13 +107,17 @@
                 <h3 data-i18n="Extension information">Extension information</h3>
                 <p id="details-description" lang=""></p>
             </section>
-            <section class="details-information">
-                <h3 data-i18n="Publisher">Publisher</h3>
-                <p id="details-publisher" lang=""></p>
+            <section id="details-author" class="details-information">
+                <h3 data-i18n="Author">Author</h3>
+                <p><span></span><a target="_blank" rel="noopener noreferrer"></a></p>
             </section>
-            <section id="details-license-section" class="details-information">
+            <section id="details-keywords" class="details-information">
+                <h3 data-i18n="Keywords">Keywords</h3>
+                <ul class="package-keywords" role="list"></ul>
+            </section>
+            <section id="details-license" class="details-information">
                 <h3 data-i18n="License">License</h3>
-                <p id="details-license"></p>
+                <p><span></span><a target="_blank" rel="noopener noreferrer"></a></p>
             </section>
             <section class="details-source">
                 <h3 data-i18n="Extension source URL">Extension source URL</h3>

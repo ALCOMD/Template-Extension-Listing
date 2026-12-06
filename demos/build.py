@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import shutil
@@ -13,7 +14,7 @@ DEMO = Path(__file__).resolve().parent
 SITE_URL = 'https://alcomd.github.io/Template-Extension-Listing/'
 REPOSITORY_URL = 'https://github.com/ALCOMD/Template-Extension-Listing'
 COMPONENT_SHA256 = '1c8139618472c6b838c8107872582e7464893db4cf371524c2283dc299c2b726'
-DEMO_VERSION = '1.1.0'
+DEMO_VERSION = '1.0.0'
 LISTING_LOCALIZATIONS = {
     'zh-CN': {
         'name': 'ALCOMD 扩展目录示例',
@@ -61,17 +62,40 @@ def load_component():
     return component
 
 
-def write_archive(path, manifest, component):
+def write_archive(path, manifest, component, license_content=None, *, max_archive_bytes=None):
+    """Write bytes or copy a (path, expected size) pair into an archive entry."""
     files = {
         'package.json': manifest,
         'component/extension.wasm': component,
     }
-    with ZipFile(path, 'x', allowZip64=False) as archive:
-        for name, data in sorted(files.items()):
-            entry = ZipInfo(name)
-            entry.create_system = 3
-            entry.external_attr = 0o100644 << 16
-            archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
+    if license_content is not None:
+        files['LICENSE.md'] = license_content
+    with path.open('xb') as output:
+        with ZipFile(output, 'w', allowZip64=False) as archive:
+            for name, data in sorted(files.items()):
+                if isinstance(data, bytes):
+                    source, size = BytesIO(data), len(data)
+                else:
+                    source_path, size = data
+                    source = source_path.open('rb')
+                entry = ZipInfo(name)
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                entry.compress_type = ZIP_DEFLATED
+                entry.file_size = size
+                remaining = size
+                with source, archive.open(entry, 'w') as member:
+                    while chunk := source.read(min(1024**2, remaining + 1)):
+                        remaining -= len(chunk)
+                        if remaining < 0:
+                            raise ValueError(f'{name} changed size during packaging')
+                        member.write(chunk)
+                        if max_archive_bytes is not None and output.tell() > max_archive_bytes:
+                            raise ValueError('archive exceeds the compressed size limit')
+                    if remaining:
+                        raise ValueError(f'{name} changed size during packaging')
+        if max_archive_bytes is not None and output.tell() > max_archive_bytes:
+            raise ValueError('archive exceeds the compressed size limit')
 
 
 def listing_source():
@@ -105,7 +129,13 @@ def write_fixture(output, component):
             },
             'version': DEMO_VERSION,
             'api': 1,
-            'publisher_name': 'VRCLearn',
+            'author': {
+                'name': 'VRCLearn',
+                'email': 'noreply@vrclearn.com',
+                'url': 'https://github.com/VRCLearn',
+            },
+            'licensesUrl': 'https://github.com/ALCOMD/Template-Extension-Listing/blob/main/LICENSE',
+            'keywords': ['example'],
             'license': 'AGPL-3.0-only',
             'entrypoints': {'component': 'component/extension.wasm'},
             'interfaces': {'required': [], 'optional': []},
