@@ -11,6 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 DEMO = Path(__file__).resolve().parent
+TEMPLATE = DEMO.parent
 SITE_URL = 'https://alcomd.github.io/Template-Extension-Listing/'
 REPOSITORY_URL = 'https://github.com/ALCOMD/Template-Extension-Listing'
 COMPONENT_SHA256 = '1c8139618472c6b838c8107872582e7464893db4cf371524c2283dc299c2b726'
@@ -99,13 +100,15 @@ def write_archive(path, manifest, component, license_content=None, *, max_archiv
 
 
 def listing_source():
+    config = json.loads((TEMPLATE / 'source.json').read_text(encoding='utf-8'))
+    branding = ('bannerUrl', 'bannerDarkUrl', 'faviconUrl', 'faviconDarkUrl')
     return {
         'name': 'ALCOMD Extension Catalog Example',
         'description': 'Example listing of ALCOMD extensions.',
         'author': {'name': 'ALCOMD', 'url': 'https://github.com/ALCOMD'},
         'siteUrl': SITE_URL,
         'infoLink': {'url': REPOSITORY_URL, 'text': 'View on GitHub'},
-        'bannerUrl': 'banner.png',
+        **{field: config[field] for field in branding if field in config},
         'localizations': LISTING_LOCALIZATIONS,
         'extensions': [{'id': example['id']} for example in EXAMPLES],
     }
@@ -157,7 +160,7 @@ def write_fixture(output, component):
     (release / 'SHA256SUMS.txt').write_bytes(checksums.encode('ascii'))
     (output / 'source.json').write_text(json.dumps(listing_source(), ensure_ascii=False, indent=4) + '\n', encoding='utf-8')
     (output / 'assets.json').write_text(json.dumps(catalog, indent=4) + '\n', encoding='utf-8')
-    shutil.copyfile(DEMO / 'banner.png', output / 'banner.png')
+    shutil.copytree(TEMPLATE / 'assets', output / 'assets')
     (output / 'public').mkdir()
     shutil.copyfile(DEMO / 'SOURCE.md', output / 'public' / 'DEMO-SOURCE.md')
 

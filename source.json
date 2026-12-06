@@ -15,6 +15,9 @@
         "name": "Example Studio"
     },
     "siteUrl": "https://example.invalid/extensions/",
+    "bannerUrl": "assets/alcomd-banner.png",
+    "bannerDarkUrl": "assets/alcomd-banner-dark.png",
+    "faviconUrl": "assets/alcomd-icon.ico",
     "theme": {
         "color": "#6CB6FF",
         "variant": "vibrant"
