@@ -1,30 +1,43 @@
 {
-    "name": "Example Extension Listing",
-    "description": "Extensions published by Example Studio.",
+    "name": "ALCOMD Extensions",
+    "description": "Browse and install extensions for ALCOMD.",
     "localizations": {
         "zh-CN": {
-            "name": "示例扩展目录",
-            "description": "查看 Example Studio 发布的扩展。"
+            "description": "浏览并安装 ALCOMD 扩展。"
+        },
+        "zh-TW": {
+            "description": "瀏覽並安裝 ALCOMD 擴充功能。"
         },
         "ja-JP": {
-            "name": "拡張機能カタログのサンプル",
-            "description": "Example Studio が公開している拡張機能を確認できます。"
+            "description": "ALCOMD の拡張機能を探してインストールできます。"
+        },
+        "ko-KR": {
+            "description": "ALCOMD 확장을 찾아 설치하세요."
         }
     },
     "author": {
-        "name": "Example Studio"
+        "name": "ALCOMD"
     },
-    "siteUrl": "https://example.invalid/extensions/",
-    "bannerUrl": "assets/alcomd-banner.png",
-    "bannerDarkUrl": "assets/alcomd-banner-dark.png",
-    "faviconUrl": "assets/alcomd-icon.ico",
+    "siteUrl": "https://alcomd.github.io/Template-Extension-Listing/",
+    "bannerUrl": "website/alcomd-banner.png",
+    "bannerDarkUrl": "website/alcomd-banner-dark.png",
+    "faviconUrl": "website/alcomd-icon.ico",
     "theme": {
         "color": "#6CB6FF",
-        "variant": "vibrant"
+        "variant": "tonal-spot"
     },
-    "extensions": [
+    "infoLink": {
+        "text": "GitHub",
+        "url": "https://github.com/ALCOMD/Template-Extension-Listing"
+    },
+    "extensionRepos": [
         {
-            "id": "dev.example.extension"
+            "id": "com.vrclearn.alcomd-vrchat-resources",
+            "url": "https://alcomd.github.io/alcomd-vrchat-resources/com.vrclearn.alcomd-vrchat-resources/index.json"
+        },
+        {
+            "id": "com.vrclearn.alcomd-discord-presence",
+            "url": "https://alcomd.github.io/alcomd-discord-presence/com.vrclearn.alcomd-discord-presence/index.json"
         }
     ]
 }
