@@ -6,4 +6,4 @@ Browse Discord Presence and VRChat Resources. Select **Install** on an extension
 
 ## License
 
-[AGPL-3.0-only](LICENSE)
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
