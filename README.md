@@ -1,8 +1,12 @@
 # ALCOMD Extensions
 
-Browse Discord Presence and VRChat Resources. Select **Install** on an extension to open its individual source in ALCOMD.
+**English** · [日本語](docs/README.ja-JP.md) · [한국어](docs/README.ko-KR.md) · [简体中文](docs/README.zh-CN.md) · [繁體中文](docs/README.zh-TW.md)
 
-[Browse extensions](https://alcomd.github.io/Template-Extension-Listing/) · [Developer guides](https://github.com/ALCOMD/Extension-Template-Docs)
+Browse **Discord Presence** and **VRChat Resources**. Choose **Install** on either entry to open that extension’s source in ALCOMD.
+
+[Browse extensions](https://alcomd.github.io/Template-Extension-Listing/) · [Verify the example directory](docs/guide.en-US.md) · [Developer guide](https://github.com/ALCOMD/Extension-Template-Docs/blob/main/en-US/README.md)
+
+[Directory configuration](source.json) · [Site images](website/)
 
 ## License
 
